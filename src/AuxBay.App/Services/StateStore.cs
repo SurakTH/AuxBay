@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -141,6 +141,7 @@ public sealed class StateStore
         AccentTheme = "orange",
         ActivePreset = "balanced",
         ActiveUtilityTab = "notes",
+        UtilityDrawerOpen = false,
         MonitorIndex = null,
         IsFullscreen = false,
         IsTopmost = false,

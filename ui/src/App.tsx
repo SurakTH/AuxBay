@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AppState,
   AudioSnapshot,
@@ -126,6 +126,8 @@ export const App: React.FC = () => {
       } else if (e.key === 'Escape') {
         if (settingsOpen) {
           setSettingsOpen(false);
+        } else if (state.utilityDrawerOpen) {
+          updateState((prev) => ({ ...prev, utilityDrawerOpen: false }));
         } else if (windowState.isFullscreen) {
           sendToHost('window:setFullscreen', { value: false });
         }
@@ -133,7 +135,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, windowState.isFullscreen]);
+  }, [settingsOpen, state.utilityDrawerOpen, windowState.isFullscreen, updateState]);
 
   const inHost = isWebViewHost();
 
@@ -181,7 +183,7 @@ export const App: React.FC = () => {
         </header>
       )}
 
-      <main className="instrument-chassis">
+      <main className={`instrument-chassis${state.utilityDrawerOpen ? ' drawer-open' : ''}`}>
         <div className="top-deck">
           <TelemetryDeck
             telemetry={telemetry}

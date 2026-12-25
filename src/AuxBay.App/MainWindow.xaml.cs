@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -79,6 +79,12 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT pt, int dwFlags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
@@ -305,6 +311,43 @@ public partial class MainWindow : Window
         MoveToMonitor(targetIndex, saveState: false);
     }
 
+    private static int GetScreenDpiScalePercent(Screen screen)
+    {
+        try
+        {
+            var pt = new POINT
+            {
+                X = screen.Bounds.X + screen.Bounds.Width / 2,
+                Y = screen.Bounds.Y + screen.Bounds.Height / 2
+            };
+            IntPtr hmon = MonitorFromPoint(pt, MonitorDefaultToNearest);
+            if (hmon != IntPtr.Zero && GetDpiForMonitor(hmon, 0 /* MDT_EFFECTIVE_DPI */, out uint dpiX, out _) == 0 && dpiX > 0)
+            {
+                return (int)Math.Round(dpiX * 100.0 / 96.0);
+            }
+        }
+        catch
+        {
+            // Fall back to 100% if shcore unavailable.
+        }
+        return 100;
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        InvalidateVisual();
+        UpdateLayout();
+        if (Browser.CoreWebView2 is not null)
+        {
+            Browser.ZoomFactor = 1.0;
+            Browser.InvalidateMeasure();
+            Browser.UpdateLayout();
+        }
+        UpdateMonitorButtons();
+        PushMonitors();
+    }
+
     private void MoveToMonitor(int index, bool saveState = true)
     {
         var screens = Screen.AllScreens;
@@ -315,41 +358,62 @@ public partial class MainWindow : Window
 
         var screen = screens[index];
         var hwnd = new WindowInteropHelper(this).Handle;
+        double dpiScale = GetScreenDpiScalePercent(screen) / 100.0;
 
         _suppressPlacementSave = true;
         try
         {
-            if (_isFullscreen)
+            // Phase 1: move window onto target monitor in Normal state so Windows switches DPI cleanly (WM_DPICHANGED).
+            WindowState = WindowState.Normal;
+            if (hwnd != IntPtr.Zero)
             {
-                WindowState = WindowState.Normal;
-                if (hwnd != IntPtr.Zero)
-                {
-                    SetWindowPos(hwnd, IntPtr.Zero, screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height, SwpNoZOrder | SwpShowWindow);
-                }
+                int initW = Math.Min((int)Math.Round(Math.Max(460, _state.WindowWidth) * dpiScale), screen.WorkingArea.Width);
+                int initH = Math.Min((int)Math.Round(Math.Max(520, _state.WindowHeight) * dpiScale), screen.WorkingArea.Height);
+                int initX = screen.WorkingArea.X + (screen.WorkingArea.Width - initW) / 2;
+                int initY = screen.WorkingArea.Y + (screen.WorkingArea.Height - initH) / 2;
+                SetWindowPos(hwnd, IntPtr.Zero, initX, initY, initW, initH, SwpNoZOrder | SwpShowWindow);
             }
-            else if (_state.WindowMaximized)
+
+            // Phase 2: apply exact final geometry after DPI transition finishes.
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
             {
-                WindowState = WindowState.Normal;
-                if (hwnd != IntPtr.Zero)
+                try
                 {
-                    SetWindowPos(hwnd, IntPtr.Zero, screen.WorkingArea.X, screen.WorkingArea.Y, Math.Min(1200, screen.WorkingArea.Width), Math.Min(740, screen.WorkingArea.Height), SwpNoZOrder | SwpShowWindow);
+                    if (_isFullscreen && hwnd != IntPtr.Zero)
+                    {
+                        WindowState = WindowState.Normal;
+                        SetWindowPos(hwnd, IntPtr.Zero, screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height, SwpNoZOrder | SwpShowWindow);
+                    }
+                    else if (_state.WindowMaximized)
+                    {
+                        WindowState = WindowState.Maximized;
+                    }
+                    else if (hwnd != IntPtr.Zero)
+                    {
+                        double targetScale = GetScreenDpiScalePercent(screen) / 100.0;
+                        int w = Math.Min((int)Math.Round(Math.Max(460, _state.WindowWidth) * targetScale), screen.WorkingArea.Width);
+                        int h = Math.Min((int)Math.Round(Math.Max(520, _state.WindowHeight) * targetScale), screen.WorkingArea.Height);
+                        int x = screen.WorkingArea.X + (screen.WorkingArea.Width - w) / 2;
+                        int y = screen.WorkingArea.Y + (screen.WorkingArea.Height - h) / 2;
+                        SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, SwpNoZOrder | SwpShowWindow);
+                    }
+
+                    if (Browser.CoreWebView2 is not null)
+                    {
+                        Browser.ZoomFactor = 1.0;
+                    }
                 }
-                WindowState = WindowState.Maximized;
-            }
-            else
-            {
-                WindowState = WindowState.Normal;
-                int w = (int)Math.Min(Math.Max(460, _state.WindowWidth), screen.WorkingArea.Width);
-                int h = (int)Math.Min(Math.Max(520, _state.WindowHeight), screen.WorkingArea.Height);
-                int x = screen.WorkingArea.X + (screen.WorkingArea.Width - w) / 2;
-                int y = screen.WorkingArea.Y + (screen.WorkingArea.Height - h) / 2;
-                if (hwnd != IntPtr.Zero)
+                finally
                 {
-                    SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, SwpNoZOrder | SwpShowWindow);
+                    _suppressPlacementSave = false;
+                    UpdateCaptionGlyph();
+                    UpdateMonitorButtons();
+                    PushMonitors();
+                    PushWindowState();
                 }
-            }
+            });
         }
-        finally
+        catch
         {
             _suppressPlacementSave = false;
         }
@@ -359,11 +423,6 @@ public partial class MainWindow : Window
             _state.MonitorIndex = _currentMonitorIndex;
             _stateStore.Save(_state);
         }
-
-        UpdateCaptionGlyph();
-        UpdateMonitorButtons();
-        PushMonitors();
-        PushWindowState();
     }
 
     private void ToggleMaximizeRestore()
@@ -495,6 +554,7 @@ public partial class MainWindow : Window
             int idx = i;
             var s = screens[i];
             bool active = idx == _currentMonitorIndex;
+            int dpiPct = GetScreenDpiScalePercent(s);
             var btn = new System.Windows.Controls.Button
             {
                 Content = $"M{i + 1}",
@@ -502,7 +562,7 @@ public partial class MainWindow : Window
                 Margin = new Thickness(0, 0, 3, 0),
                 BorderBrush = active ? accent : dimBorder,
                 Foreground = active ? accent : dimText,
-                ToolTip = $"Monitor {i + 1}: {s.Bounds.Width}x{s.Bounds.Height}{(s.Primary ? " (Primary)" : "")}"
+                ToolTip = $"Monitor {i + 1}: {s.Bounds.Width}x{s.Bounds.Height} ({dpiPct}%){(s.Primary ? " · Primary" : "")}"
             };
             btn.Click += (_, _) => MoveToMonitor(idx);
             MonitorButtonsPanel.Children.Add(btn);
@@ -622,7 +682,7 @@ public partial class MainWindow : Window
                 if (autoEco != _autoEcoTriggered)
                 {
                     _autoEcoTriggered = autoEco;
-                    Dispatcher.BeginInvoke(UpdateBezelControls);
+                    _ = Dispatcher.BeginInvoke(UpdateBezelControls);
                     PushWindowState();
                 }
 
@@ -633,7 +693,7 @@ public partial class MainWindow : Window
                     _state.GpuTempAlertC,
                     _state.RamUsageAlertPct);
 
-                Dispatcher.BeginInvoke(() => UpdateAlertBadge(snapshot.Alerts));
+                _ = Dispatcher.BeginInvoke(() => UpdateAlertBadge(snapshot.Alerts));
                 PostMessage("telemetry", snapshot);
 
                 if ((DateTimeOffset.UtcNow - _lastWeatherFetch) >= TimeSpan.FromMinutes(20))
@@ -941,7 +1001,8 @@ public partial class MainWindow : Window
             Height = s.Bounds.Height,
             IsPrimary = s.Primary,
             IsCurrent = i == _currentMonitorIndex,
-            IsPortrait = s.Bounds.Height > s.Bounds.Width
+            IsPortrait = s.Bounds.Height > s.Bounds.Width,
+            DpiScalePercent = GetScreenDpiScalePercent(s)
         }).ToList();
 
         PostMessage("monitors", list);

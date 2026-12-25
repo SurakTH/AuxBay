@@ -10,6 +10,12 @@ interface TelemetryDeckProps {
   tempThresholdC: number;
 }
 
+function formatRate(bytesPerSec: number): string {
+  if (bytesPerSec >= 1024 * 1024) return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+  if (bytesPerSec >= 1024) return `${(bytesPerSec / 1024).toFixed(0)} KB/s`;
+  return `${Math.round(bytesPerSec)} B/s`;
+}
+
 export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
   telemetry,
   gpuHistory,
@@ -19,6 +25,10 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
   const gpu = telemetry?.gpu;
   const cpu = telemetry?.cpu;
   const ram = telemetry?.ram;
+  const net = telemetry?.network;
+  const disk = telemetry?.disk;
+  const primaryDrive = disk?.drives[0];
+
   const gpuAlert = Boolean(telemetry?.alerts.gpuThermalAlert);
   const ramAlert = Boolean(telemetry?.alerts.ramHighAlert);
 
@@ -26,8 +36,18 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
   const vramUsedGb = gpu ? gpu.vramUsedMb / 1024 : 0;
   const vramTotalGb = gpu ? Math.max(0.1, gpu.vramTotalMb / 1024) : 1;
   const vramPct = gpu?.available ? (gpu.vramUsedMb / Math.max(1, gpu.vramTotalMb)) * 100 : 0;
+
   const cpuPct = cpu ? Math.round(cpu.totalPercent) : 0;
+  const cpuGhz = cpu?.currentClockGhz && cpu.currentClockGhz > 0
+    ? cpu.currentClockGhz.toFixed(2)
+    : cpu?.baseClockGhz && cpu.baseClockGhz > 0
+      ? cpu.baseClockGhz.toFixed(2)
+      : '--';
+
   const ramPct = ram ? ram.usedPercent : 0;
+  const netDl = net?.downloadBytesPerSec ?? 0;
+  const netUl = net?.uploadBytesPerSec ?? 0;
+  const netActivityPct = Math.min(100, ((netDl + netUl) / (15 * 1024 * 1024)) * 100);
 
   const tempColor = gpuAlert
     ? 'var(--led-alert)'
@@ -36,6 +56,9 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
       : 'var(--ink-primary)';
 
   const gpuPeak = gpuHistory.length > 0 ? Math.round(Math.max(...gpuHistory)) : 0;
+  const cpuPeak = cpuHistory.length > 0 ? Math.round(Math.max(...cpuHistory)) : 0;
+
+  const gpuShort = (gpu?.name ?? 'NVIDIA GPU').replace(/^NVIDIA GeForce /i, '').trim();
   const cpuShort = (cpu?.name ?? 'CPU')
     .replace(/\(R\)|\(TM\)|Processor|CPU/gi, '')
     .replace(/\s+/g, ' ')
@@ -47,65 +70,119 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
         <div className="silkscreen">
           <span className={`led-pip${gpuAlert ? ' alert' : gpu?.available ? ' on' : ''}`} />
           <span>SYS-01 //</span>
-          <strong>{gpu?.available ? gpu.name : 'NVIDIA GPU'}</strong>
+          <strong>DUAL TELEMETRY</strong>
         </div>
         <div className="silkscreen">
-          <span>SRC {gpu?.source?.toUpperCase() || 'WAIT'}</span>
+          <span>{gpu?.source?.toUpperCase() || 'WAIT'} · {cpu?.logicalCores || '--'}T</span>
         </div>
       </div>
 
-      {/* Primary Recessed OLED Telemetry Screen */}
+      {/* Primary Recessed OLED Telemetry Screen: Dual-Hero GPU + CPU + Scope */}
       <div className={`oled-well telem-screen${gpuAlert ? ' alert-border' : ''}`}>
-        <div className="telem-hero-row">
-          <div className="telem-load">
-            <span className="telem-load-num">{gpu?.available ? gpuLoad : '--'}</span>
-            <span className="telem-load-unit">%</span>
-          </div>
-
-          <div className="telem-stats-inline">
-            <div className="telem-stat">
-              <span className="telem-stat-k">TEMP</span>
-              <span className="telem-stat-v" style={{ color: tempColor }}>
+        <div className="dual-hero">
+          {/* LEFT HERO: GPU */}
+          <div className="hero-half">
+            <div className="hero-top">
+              <div className="silkscreen" style={{ fontSize: 9.5 }}>
+                <span className={`led-pip${gpuAlert ? ' alert' : ' on'}`} style={{ width: 5, height: 5 }} />
+                <span>GPU ·</span>
+                <strong style={{ color: 'var(--ink-primary)' }}>{gpuShort}</strong>
+              </div>
+              <span className="mono" style={{ fontSize: 11, color: tempColor, fontWeight: 600 }}>
                 {gpu?.available ? `${gpu.temperatureC}°C` : '--'}
               </span>
             </div>
-            <div className="telem-stat">
-              <span className="telem-stat-k">POWER</span>
-              <span className="telem-stat-v">
-                {gpu?.available ? `${Math.round(gpu.powerDrawWatts)}W` : '--'}
+
+            <div className="hero-metrics">
+              <div className="telem-load">
+                <span className="telem-load-num">{gpu?.available ? gpuLoad : '--'}</span>
+                <span className="telem-load-unit">%</span>
+              </div>
+              <div className="hero-sub-stats">
+                <div className="telem-stat">
+                  <span className="telem-stat-k">PWR</span>
+                  <span className="telem-stat-v">{gpu?.available ? `${Math.round(gpu.powerDrawWatts)}W` : '--'}</span>
+                </div>
+                <div className="telem-stat">
+                  <span className="telem-stat-k">CLK</span>
+                  <span className="telem-stat-v">{gpu?.available ? `${gpu.coreClockMhz}` : '--'}</span>
+                </div>
+                <div className="telem-stat">
+                  <span className="telem-stat-k">FAN</span>
+                  <span className="telem-stat-v">
+                    {gpu?.available ? (gpu.fanSpeedPercent === 0 ? 'IDLE' : `${gpu.fanSpeedPercent}%`) : '--'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <LedBarMeter value={gpuLoad} segments={24} height={9} mode={gpuAlert ? 'alert' : 'graded'} />
+          </div>
+
+          <div className="hero-divider" aria-hidden="true" />
+
+          {/* RIGHT HERO: CPU */}
+          <div className="hero-half">
+            <div className="hero-top">
+              <div className="silkscreen" style={{ fontSize: 9.5, minWidth: 0 }}>
+                <span className="led-pip" style={{ width: 5, height: 5, background: 'var(--ink-primary)' }} />
+                <span>CPU ·</span>
+                <strong
+                  style={{
+                    color: 'var(--ink-primary)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    maxWidth: 185,
+                  }}
+                  title={cpu?.name}
+                >
+                  {cpuShort}
+                </strong>
+              </div>
+              <span className="mono" style={{ fontSize: 11, color: 'var(--ink-primary)', fontWeight: 600 }}>
+                {cpuGhz} GHz
               </span>
             </div>
-            <div className="telem-stat">
-              <span className="telem-stat-k">CLOCK</span>
-              <span className="telem-stat-v">
-                {gpu?.available ? `${gpu.coreClockMhz}` : '--'}
-                <span style={{ fontSize: 10, color: 'var(--ink-silk)', marginLeft: 2 }}>MHz</span>
-              </span>
+
+            <div className="hero-metrics">
+              <div className="telem-load">
+                <span className="telem-load-num">{cpuPct}</span>
+                <span className="telem-load-unit" style={{ color: 'var(--ink-secondary)' }}>%</span>
+              </div>
+              <div className="core-strip-hero" title="Per-core utilization">
+                {(cpu?.perCorePercent ?? []).slice(0, 24).map((c, idx) => (
+                  <span key={idx} className="core-col-hero">
+                    <span
+                      className="core-pip-hero"
+                      style={{
+                        height: `${Math.max(10, Math.min(100, c))}%`,
+                        background:
+                          c > 85 ? 'var(--led-alert)' : c > 62 ? 'var(--led-warn)' : 'var(--ink-primary)',
+                      }}
+                    />
+                  </span>
+                ))}
+              </div>
             </div>
-            <div className="telem-stat">
-              <span className="telem-stat-k">FAN</span>
-              <span className="telem-stat-v">
-                {gpu?.available ? (gpu.fanSpeedPercent === 0 ? 'IDLE' : `${gpu.fanSpeedPercent}%`) : '--'}
-              </span>
-            </div>
+
+            <LedBarMeter value={cpuPct} segments={24} height={9} mode="graded" />
           </div>
         </div>
-
-        <LedBarMeter value={gpuLoad} segments={36} height={11} mode={gpuAlert ? 'alert' : 'graded'} />
 
         <div className="scope-wrap">
           <div className="scope-legend">
             <div style={{ display: 'flex', gap: 14 }}>
               <span className="legend-item">
                 <span className="legend-swatch" style={{ background: 'var(--accent)' }} />
-                CH1 GPU {gpuLoad}%
+                CH1 GPU {gpuLoad}% (PK {gpuPeak}%)
               </span>
               <span className="legend-item">
-                <span className="legend-swatch" style={{ background: 'var(--ink-primary)', opacity: 0.7 }} />
-                CH2 CPU {cpuPct}%
+                <span className="legend-swatch" style={{ background: 'var(--ink-primary)', opacity: 0.75 }} />
+                CH2 CPU {cpuPct}% (PK {cpuPeak}%)
               </span>
             </div>
-            <span>PEAK {gpuPeak}% · 60S</span>
+            <span>60S WINDOW</span>
           </div>
           <Oscilloscope
             primary={gpuHistory}
@@ -113,13 +190,13 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
             max={100}
             primaryColor={gpuAlert ? 'var(--led-alert)' : 'var(--accent)'}
             secondaryColor="var(--ink-primary)"
-            labels={['100', '50', '0']}
+            labels={['100%', '50%', '0%']}
           />
         </div>
       </div>
 
-      {/* 3 Precision Meter Rails */}
-      <div className="meter-rails">
+      {/* 4 Always-Visible System Meter Rails: VRAM | RAM | NET | DISK */}
+      <div className="meter-rails cols-4">
         <div className="meter-rail">
           <div className="meter-rail-top">
             <span className="silkscreen">VRAM</span>
@@ -127,30 +204,10 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
               {gpu?.available ? `${vramUsedGb.toFixed(1)}/${vramTotalGb.toFixed(0)}G` : '--'}
             </span>
           </div>
-          <LedBarMeter value={vramPct} segments={24} height={8} mode="accent" />
+          <LedBarMeter value={vramPct} segments={18} height={7} mode="accent" />
           <div className="silkscreen" style={{ fontSize: 9, justifyContent: 'space-between' }}>
             <span>{Math.round(vramPct)}% ALLOC</span>
-            <span>LIMIT {gpu?.powerLimitWatts ? `${gpu.powerLimitWatts}W` : '--'}</span>
-          </div>
-        </div>
-
-        <div className="meter-rail">
-          <div className="meter-rail-top">
-            <span className="silkscreen">CPU</span>
-            <span className="meter-rail-val">{cpuPct}%</span>
-          </div>
-          <LedBarMeter value={cpuPct} segments={24} height={8} mode="graded" />
-          <div className="core-strip" title={cpuShort}>
-            {(cpu?.perCorePercent ?? []).slice(0, 24).map((c, idx) => (
-              <span
-                key={idx}
-                className="core-pip"
-                style={{
-                  height: `${Math.max(14, Math.min(100, c))}%`,
-                  background: c > 82 ? 'var(--led-alert)' : c > 60 ? 'var(--led-warn)' : 'var(--ink-secondary)',
-                }}
-              />
-            ))}
+            <span>LIM {gpu?.powerLimitWatts ? `${gpu.powerLimitWatts}W` : '--'}</span>
           </div>
         </div>
 
@@ -164,10 +221,45 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
               {ram ? `${ram.usedGb.toFixed(1)}/${ram.totalGb.toFixed(0)}G` : '--'}
             </span>
           </div>
-          <LedBarMeter value={ramPct} segments={24} height={8} mode={ramAlert ? 'alert' : 'graded'} />
+          <LedBarMeter value={ramPct} segments={18} height={7} mode={ramAlert ? 'alert' : 'graded'} />
           <div className="silkscreen" style={{ fontSize: 9, justifyContent: 'space-between' }}>
             <span>{Math.round(ramPct)}% USED</span>
             <span>FREE {ram ? `${ram.availableGb.toFixed(1)}G` : '--'}</span>
+          </div>
+        </div>
+
+        <div className="meter-rail">
+          <div className="meter-rail-top">
+            <span className="silkscreen">NET</span>
+            <span className="meter-rail-val" style={{ color: 'var(--accent)' }}>
+              ↓ {formatRate(netDl)}
+            </span>
+          </div>
+          <LedBarMeter value={netActivityPct} segments={18} height={7} mode="accent" />
+          <div className="silkscreen" style={{ fontSize: 9, justifyContent: 'space-between' }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 80 }}>
+              {net?.adapterName || 'OFFLINE'}
+            </span>
+            <span>↑ {formatRate(netUl)}</span>
+          </div>
+        </div>
+
+        <div className="meter-rail">
+          <div className="meter-rail-top">
+            <span className="silkscreen">{primaryDrive?.name || 'DISK'}</span>
+            <span className="meter-rail-val">
+              {primaryDrive ? `${primaryDrive.usedGb}/${primaryDrive.totalGb}G` : '--'}
+            </span>
+          </div>
+          <LedBarMeter
+            value={primaryDrive?.usedPercent ?? 0}
+            segments={18}
+            height={7}
+            mode={(primaryDrive?.usedPercent ?? 0) > 90 ? 'alert' : 'graded'}
+          />
+          <div className="silkscreen" style={{ fontSize: 9, justifyContent: 'space-between' }}>
+            <span>R {disk?.readMbPerSec.toFixed(1) ?? '0.0'}M</span>
+            <span>W {disk?.writeMbPerSec.toFixed(1) ?? '0.0'}M</span>
           </div>
         </div>
       </div>

@@ -22,6 +22,8 @@ export interface CpuSnapshot {
   totalPercent: number;
   perCorePercent: number[];
   logicalCores: number;
+  baseClockGhz: number;
+  currentClockGhz: number;
 }
 
 export interface GpuSnapshot {
@@ -144,6 +146,7 @@ export interface MonitorInfo {
   isPrimary: boolean;
   isCurrent: boolean;
   isPortrait: boolean;
+  dpiScalePercent: number;
 }
 
 export interface WindowStateSnapshot {
@@ -186,6 +189,7 @@ export interface AppState {
   accentTheme: AccentTheme;
   activePreset: LayoutPreset;
   activeUtilityTab: UtilityTab;
+  utilityDrawerOpen: boolean;
   widgets: WidgetConfig[];
   monitorIndex: number | null;
   isFullscreen: boolean;

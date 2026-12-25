@@ -1,4 +1,4 @@
-﻿# AuxBay
+# AuxBay
 
 Lightweight, zero-stutter Windows second-monitor all-in-one dashboard built with **.NET 8 (WPF + WebView2)** and **React 19 + TypeScript + Vite**.
 

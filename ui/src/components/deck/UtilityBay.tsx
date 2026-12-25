@@ -3,6 +3,8 @@ import {
   Activity,
   AppWindow,
   Check,
+  ChevronDown,
+  ChevronUp,
   FileText,
   Folder,
   Globe,
@@ -99,6 +101,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
   onUpdateState,
 }) => {
   const activeTab = state.activeUtilityTab || 'notes';
+  const drawerOpen = Boolean(state.utilityDrawerOpen);
 
   // Tasks state
   const [todoDraft, setTodoDraft] = useState('');
@@ -154,7 +157,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
     return () => window.clearInterval(id);
   }, [timerRunning, timerMode, state.pomodoro, onUpdateState]);
 
-  // Keyboard shortcuts 1-5 to switch Utility Bay mode
+  // Keyboard shortcuts 1-5 to switch/toggle Utility Dock drawer
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -162,7 +165,11 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
       const idx = ['1', '2', '3', '4', '5'].indexOf(e.key);
       if (idx >= 0) {
         const nextTab = MODES[idx].id;
-        onUpdateState((prev) => ({ ...prev, activeUtilityTab: nextTab }));
+        onUpdateState((prev) => ({
+          ...prev,
+          activeUtilityTab: nextTab,
+          utilityDrawerOpen: prev.utilityDrawerOpen && prev.activeUtilityTab === nextTab ? false : true,
+        }));
       }
     };
     window.addEventListener('keydown', onKey);
@@ -219,53 +226,50 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
   const timerSec = String(secondsLeft % 60).padStart(2, '0');
 
   const maxNet = Math.max(512 * 1024, ...dlHistory, ...ulHistory);
-  const primaryDrive = telemetry?.disk.drives[0];
+
+  const handleModeClick = (id: UtilityTab) => {
+    onUpdateState((prev) => ({
+      ...prev,
+      activeUtilityTab: id,
+      utilityDrawerOpen: prev.utilityDrawerOpen && prev.activeUtilityTab === id ? false : true,
+    }));
+  };
 
   return (
-    <section className="utility-bay">
-      {/* Left Hardware Mode Rail */}
-      <aside className="utility-rail">
-        <div className="mode-buttons">
+    <section className={`utility-dock-shell${drawerOpen ? ' open' : ''}`}>
+      {/* Persistent 38px Collapsible Hardware Dock Bar */}
+      <div className="utility-dock-bar">
+        <div className="dock-mode-row">
           {MODES.map((m) => {
-            const active = activeTab === m.id;
+            const active = drawerOpen && activeTab === m.id;
             return (
               <button
                 key={m.id}
                 type="button"
-                className={`mode-key${active ? ' active' : ''}`}
-                onClick={() => onUpdateState((prev) => ({ ...prev, activeUtilityTab: m.id }))}
+                className={`dock-key${active ? ' active' : ''}`}
+                onClick={() => handleModeClick(m.id)}
               >
-                <span className="mode-key-left">
-                  <span className="mode-idx">{m.code}</span>
-                  <span>{m.label}</span>
-                </span>
-                <span className={`led-pip${active ? ' on' : ''}`} />
+                <span className={`led-pip${active ? ' on' : ''}`} style={{ width: 5, height: 5 }} />
+                <span className="mode-idx">{m.code}</span>
+                <span>{m.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="micro-strip">
-          <div className="micro-row">
-            <span style={{ color: 'var(--ink-silk)' }}>NET ↓</span>
-            <span style={{ color: 'var(--accent)' }}>
-              {formatRate(telemetry?.network.downloadBytesPerSec ?? 0)}
-            </span>
-          </div>
-          <div className="micro-row">
-            <span style={{ color: 'var(--ink-silk)' }}>NET ↑</span>
-            <span>{formatRate(telemetry?.network.uploadBytesPerSec ?? 0)}</span>
-          </div>
-          {primaryDrive && (
-            <div className="micro-row">
-              <span style={{ color: 'var(--ink-silk)' }}>{primaryDrive.name}</span>
-              <span>{Math.round(primaryDrive.usedPercent)}% FULL</span>
-            </div>
-          )}
-        </div>
-      </aside>
+        <button
+          type="button"
+          className="dock-toggle-btn"
+          onClick={() => onUpdateState((prev) => ({ ...prev, utilityDrawerOpen: !prev.utilityDrawerOpen }))}
+          title={drawerOpen ? 'Collapse Utility Drawer (Esc)' : 'Expand Utility Drawer'}
+        >
+          {drawerOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          <span>{drawerOpen ? 'HIDE' : 'DOCK'}</span>
+        </button>
+      </div>
 
-      {/* Right Active Workspace */}
+      {/* Expandable Utility Workspace */}
+      {drawerOpen && (
       <div className="utility-stage">
         {activeTab === 'notes' && (
           <div className="notes-split">
@@ -659,6 +663,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
           </div>
         )}
       </div>
+      )}
     </section>
   );
 };

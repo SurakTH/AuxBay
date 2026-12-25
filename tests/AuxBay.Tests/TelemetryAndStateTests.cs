@@ -1,4 +1,4 @@
-﻿using AuxBay.App.Models;
+using AuxBay.App.Models;
 using AuxBay.App.Services;
 using Xunit;
 
@@ -31,6 +31,8 @@ public class TelemetryAndStateTests
         Assert.True(snap.Cpu.LogicalCores > 0);
         Assert.InRange(snap.Cpu.TotalPercent, 0, 100);
         Assert.Equal(snap.Cpu.LogicalCores, snap.Cpu.PerCorePercent.Length);
+        Assert.True(snap.Cpu.BaseClockGhz >= 0);
+        Assert.True(snap.Cpu.CurrentClockGhz >= 0);
         Assert.True(snap.Ram.TotalGb > 0);
         Assert.InRange(snap.Ram.UsedPercent, 0, 100);
         Assert.True(snap.Network.DownloadBytesPerSec >= 0);
@@ -75,6 +77,7 @@ public class TelemetryAndStateTests
 
             initial.AccentTheme = "ice";
             initial.ActiveUtilityTab = "netdisk";
+            initial.UtilityDrawerOpen = true;
             initial.NotesText = "สวัสดี AuxBay";
             initial.GpuTempAlertC = 82;
             initial.Widgets = new List<WidgetConfig> { new() { Id = "gpu", Visible = false, Span = 2 } };
@@ -83,6 +86,7 @@ public class TelemetryAndStateTests
             var reloaded = store.Load();
             Assert.Equal("orange", reloaded.AccentTheme); // legacy "ice" migrates to MK-II "orange"
             Assert.Equal("netdisk", reloaded.ActiveUtilityTab);
+            Assert.True(reloaded.UtilityDrawerOpen);
             Assert.Equal("สวัสดี AuxBay", reloaded.NotesText);
             Assert.Equal(82, reloaded.GpuTempAlertC);
             Assert.Equal(StateStore.AllWidgetIds.Length, reloaded.Widgets.Count);

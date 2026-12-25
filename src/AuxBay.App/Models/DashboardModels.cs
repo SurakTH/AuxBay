@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace AuxBay.App.Models;
@@ -24,6 +24,8 @@ public sealed class CpuSnapshot
     public double TotalPercent { get; set; }
     public double[] PerCorePercent { get; set; } = Array.Empty<double>();
     public int LogicalCores { get; set; }
+    public double BaseClockGhz { get; set; }
+    public double CurrentClockGhz { get; set; }
 }
 
 public sealed class GpuSnapshot
@@ -144,6 +146,7 @@ public sealed class MonitorInfo
     public bool IsPrimary { get; set; }
     public bool IsCurrent { get; set; }
     public bool IsPortrait { get; set; }
+    public int DpiScalePercent { get; set; } = 100;
 }
 
 public sealed class WindowStateSnapshot
@@ -192,6 +195,7 @@ public sealed class AppState
     public string AccentTheme { get; set; } = "orange";
     public string ActivePreset { get; set; } = "balanced";
     public string ActiveUtilityTab { get; set; } = "notes";
+    public bool UtilityDrawerOpen { get; set; } = false;
     public List<WidgetConfig> Widgets { get; set; } = new();
     public int? MonitorIndex { get; set; }
     public bool IsFullscreen { get; set; }

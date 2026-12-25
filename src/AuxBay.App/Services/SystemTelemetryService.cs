@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -17,6 +17,10 @@ public sealed class SystemTelemetryService : IDisposable
     private readonly NvmlGpuMonitor _gpuMonitor = new();
     private readonly string _cpuName;
     private readonly int _logicalCores;
+    private readonly int _cpuBaseMhz;
+
+    private PerformanceCounter? _cpuPerfCounter;
+    private bool _cpuPerfCounterInitialized;
 
     private CpuPerfInfo[]? _prevCpuInfo;
     private long _prevNetBytesRecv;
@@ -76,11 +80,13 @@ public sealed class SystemTelemetryService : IDisposable
     {
         _logicalCores = Math.Max(1, Environment.ProcessorCount);
         _cpuName = ReadCpuName();
+        _cpuBaseMhz = ReadCpuBaseMhz();
 
         // Prime initial deltas
         _prevCpuInfo = ReadRawCpuPerf();
         SampleNetwork(out _, out _, out _, out _);
         TryInitDiskCounters();
+        TryInitCpuPerfCounter();
     }
 
     public TelemetrySnapshot Sample(bool ecoModeActive, bool autoEcoTriggered, int gpuTempAlertC, int ramUsageAlertPct)
@@ -157,12 +163,32 @@ public sealed class SystemTelemetryService : IDisposable
 
         _prevCpuInfo = current;
 
+        double baseGhz = _cpuBaseMhz > 0 ? Math.Round(_cpuBaseMhz / 1000.0, 2) : 0;
+        double currentGhz = baseGhz;
+        if (_cpuPerfCounterInitialized && _cpuBaseMhz > 0)
+        {
+            try
+            {
+                double perfPct = _cpuPerfCounter?.NextValue() ?? 0;
+                if (perfPct > 1)
+                {
+                    currentGhz = Math.Round((_cpuBaseMhz * (perfPct / 100.0)) / 1000.0, 2);
+                }
+            }
+            catch
+            {
+                _cpuPerfCounterInitialized = false;
+            }
+        }
+
         return new CpuSnapshot
         {
             Name = _cpuName,
             TotalPercent = total,
             PerCorePercent = perCore,
-            LogicalCores = _logicalCores
+            LogicalCores = _logicalCores,
+            BaseClockGhz = baseGhz,
+            CurrentClockGhz = currentGhz
         };
     }
 
@@ -430,6 +456,37 @@ public sealed class SystemTelemetryService : IDisposable
         }
     }
 
+    private void TryInitCpuPerfCounter()
+    {
+        try
+        {
+            _cpuPerfCounter = new PerformanceCounter("Processor Information", "% Processor Performance", "_Total", true);
+            _cpuPerfCounter.NextValue();
+            _cpuPerfCounterInitialized = true;
+        }
+        catch
+        {
+            _cpuPerfCounterInitialized = false;
+        }
+    }
+
+    private static int ReadCpuBaseMhz()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            if (key?.GetValue("~MHz") is int mhz && mhz > 0)
+            {
+                return mhz;
+            }
+        }
+        catch
+        {
+            // Ignore registry failure.
+        }
+        return 0;
+    }
+
     private static string ReadCpuName()
     {
         try
@@ -453,5 +510,6 @@ public sealed class SystemTelemetryService : IDisposable
         _gpuMonitor.Dispose();
         _diskReadCounter?.Dispose();
         _diskWriteCounter?.Dispose();
+        _cpuPerfCounter?.Dispose();
     }
 }

@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   AppState,
   AudioSnapshot,
   HostMessage,
@@ -81,6 +81,7 @@ export function createDefaultState(): AppState {
     accentTheme: 'orange',
     activePreset: 'balanced',
     activeUtilityTab: 'notes',
+    utilityDrawerOpen: false,
     widgets: PRESET_WIDGETS.balanced.map((w) => ({ ...w })),
     monitorIndex: null,
     isFullscreen: false,
@@ -155,8 +156,8 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
   // Browser preview mock mode so UI can be inspected standalone via `npm run dev`.
   let tick = 0;
   const mockMonitors: MonitorInfo[] = [
-    { index: 0, deviceName: 'DISPLAY1', label: 'M1', width: 2560, height: 1440, isPrimary: true, isCurrent: false, isPortrait: false },
-    { index: 1, deviceName: 'DISPLAY2', label: 'M2', width: 1920, height: 1080, isPrimary: false, isCurrent: true, isPortrait: false },
+    { index: 0, deviceName: 'DISPLAY1', label: 'M1', width: 2560, height: 1440, isPrimary: true, isCurrent: false, isPortrait: false, dpiScalePercent: 125 },
+    { index: 1, deviceName: 'DISPLAY2', label: 'M2', width: 3840, height: 2160, isPrimary: false, isCurrent: true, isPortrait: false, dpiScalePercent: 200 },
   ];
   const mockWindow: WindowStateSnapshot = {
     isFullscreen: false,
@@ -217,6 +218,8 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
           Math.max(2, Math.min(98, Math.round(cpuLoad + Math.sin(tick + i) * 16))),
         ),
         logicalCores: 16,
+        baseClockGhz: 4.2,
+        currentClockGhz: Math.round((4.55 + Math.sin(tick / 4) * 0.35) * 100) / 100,
       },
       gpu: {
         available: true,
