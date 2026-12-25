@@ -1,0 +1,50 @@
+name: Bug Report
+description: Report a bug, DPI scaling glitch, or telemetry issue in AuxBay
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open AuxBay on monitor M2 (4K 200%)
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows Version
+      placeholder: "e.g. Windows 11 24H2"
+    validations:
+      required: true
+  - type: input
+    id: monitors
+    attributes:
+      label: Monitor Resolutions & DPI Scaling
+      placeholder: "e.g. M1: 2560x1440 @ 125%, M2: 1920x1080 @ 100%"
+    validations:
+      required: false
+  - type: input
+    id: hardware
+    attributes:
+      label: CPU & GPU
+      placeholder: "e.g. Intel Core / AMD Ryzen / NVIDIA RTX"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Crash Log / Screenshots
+      description: Paste relevant contents from `%LocalAppData%\AuxBay\crash.log` or drag-and-drop screenshots here.
+    validations:
+      required: false

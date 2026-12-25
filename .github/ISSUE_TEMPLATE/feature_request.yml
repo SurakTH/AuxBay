@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest a new utility dock module, telemetry sensor, or design enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem or use case does this solve?
+      description: Describe how you use AuxBay on your secondary monitor and what feels missing.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the module, control, or telemetry readout you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Hardware Telemetry (SYS-01)
+        - Chrono / Weather / Audio (CLK-02 / AUD-03)
+        - Bottom Utility Dock Module
+        - Multi-Monitor / Window / Tray
+        - Theme / Visual Design
+    validations:
+      required: false

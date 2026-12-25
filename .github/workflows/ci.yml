@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install & Build Frontend
+        working-directory: ui
+        shell: pwsh
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+      - name: Copy UI Bundle to wwwroot
+        shell: pwsh
+        run: |
+          $wwwroot = "src/AuxBay.App/wwwroot"
+          if (Test-Path $wwwroot) { Remove-Item $wwwroot -Recurse -Force }
+          New-Item -ItemType Directory -Path $wwwroot -Force | Out-Null
+          Copy-Item -Path "ui/dist/*" -Destination $wwwroot -Recurse -Force
+
+      - name: Restore, Build & Test .NET 8 Solution
+        shell: pwsh
+        run: |
+          dotnet restore AuxBay.sln
+          dotnet build AuxBay.sln -c Release --no-restore
+          dotnet test AuxBay.sln -c Release --no-build --verbosity normal

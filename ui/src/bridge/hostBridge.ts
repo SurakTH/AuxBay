@@ -193,22 +193,22 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
   };
   const mockAudio: AudioSnapshot = {
     available: true,
-    volumePercent: 52,
+    volumePercent: 58,
     isMuted: false,
-    deviceName: 'Headphones (OPPO Enco Buds2)',
+    deviceName: 'Studio Headphones (USB DAC)',
   };
   const mockWeather: WeatherSnapshot = {
     available: true,
-    locationName: 'Bangkok',
-    latitude: 13.7563,
-    longitude: 100.5018,
-    temperatureC: 30.4,
-    feelsLikeC: 33.8,
-    humidityPercent: 66,
+    locationName: 'Tokyo',
+    latitude: 35.6762,
+    longitude: 139.6503,
+    temperatureC: 18.4,
+    feelsLikeC: 17.6,
+    humidityPercent: 54,
     windKph: 11.2,
     weatherCode: 2,
     conditionLabel: 'Partly cloudy',
-    updatedAtIso: '03:15',
+    updatedAtIso: '09:30',
   };
 
   setTimeout(() => {
@@ -222,9 +222,9 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
       type: 'audio:mixer',
       payload: {
         devices: [
-          { id: 'dev-1', name: 'Headphones (OPPO Enco Buds2)', isDefault: true },
-          { id: 'dev-2', name: 'Speakers (Realtek High Definition Audio)', isDefault: false },
-          { id: 'dev-3', name: 'LG ULTRAGEAR (NVIDIA High Definition Audio)', isDefault: false },
+          { id: 'dev-1', name: 'Studio Headphones (USB DAC)', isDefault: true },
+          { id: 'dev-2', name: 'Desk Monitors (Line Out)', isDefault: false },
+          { id: 'dev-3', name: 'Display Audio (HDMI)', isDefault: false },
         ],
         sessions: [
           { pid: 101, name: 'chrome', volumePercent: 72, isMuted: false },
@@ -256,7 +256,7 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
         avgMs: 15.2,
         jitterMs: 1.8,
         lossPercent: 0,
-        localIp: '192.168.1.105',
+        localIp: '192.168.0.10',
         online: true,
         historyMs: [15, 14, 16, 15, 13, 14, 18, 15, 14, 15, 14, 16],
       },
@@ -270,13 +270,13 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
     const snap: TelemetrySnapshot = {
       timestampMs: Date.now(),
       cpu: {
-        name: 'Intel Core i7-14700',
+        name: 'Desktop 16-Core CPU',
         totalPercent: cpuLoad,
-        perCorePercent: Array.from({ length: 20 }, (_, i) =>
+        perCorePercent: Array.from({ length: 16 }, (_, i) =>
           Math.max(2, Math.min(98, Math.round(cpuLoad + Math.sin(tick + i) * 16))),
         ),
-        logicalCores: 28,
-        baseClockGhz: 2.1,
+        logicalCores: 16,
+        baseClockGhz: 3.8,
         currentClockGhz: Math.round((4.55 + Math.sin(tick / 4) * 0.35) * 100) / 100,
         temperatureC: 52 + Math.round(Math.sin(tick / 5) * 4),
         temperatureSource: 'mock',
@@ -284,17 +284,17 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
       },
       gpu: {
         available: true,
-        name: 'NVIDIA GeForce RTX 5070',
+        name: 'NVIDIA GeForce RTX Series',
         loadPercent: gpuLoad,
         memoryLoadPercent: 28,
         vramUsedMb: 2840 + Math.round(Math.sin(tick / 5) * 120),
-        vramTotalMb: 12227,
+        vramTotalMb: 12288,
         temperatureC: 48 + Math.round(Math.sin(tick / 6) * 4),
         fanSpeedPercent: gpuLoad > 35 ? 36 : 0,
         powerDrawWatts: Math.round((42 + gpuLoad * 1.15) * 10) / 10,
         powerLimitWatts: 250,
-        coreClockMhz: 2655,
-        memoryClockMhz: 14001,
+        coreClockMhz: 2580,
+        memoryClockMhz: 14000,
         source: 'mock',
       },
       ram: { usedGb: 13.4, totalGb: 32, availableGb: 18.6, usedPercent: 41.9 },
@@ -307,7 +307,7 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
         writeMbPerSec: Math.round(Math.random() * 16 * 10) / 10,
       },
       network: {
-        adapterName: 'vEthernet (External-LAN)',
+        adapterName: 'Ethernet (1 GbE)',
         downloadBytesPerSec: Math.round((0.8 + Math.random() * 4.5) * 1_000_000),
         uploadBytesPerSec: Math.round((0.1 + Math.random() * 0.9) * 1_000_000),
         linkSpeedMbps: 1000,

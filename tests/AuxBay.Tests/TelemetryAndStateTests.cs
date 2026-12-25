@@ -12,12 +12,24 @@ public class TelemetryAndStateTests
         using var monitor = new NvmlGpuMonitor();
         var snap = monitor.Sample();
 
-        Assert.True(snap.Available, "Expected NVIDIA GPU to be detected via NVML or nvidia-smi fallback.");
-        Assert.False(string.IsNullOrWhiteSpace(snap.Name));
-        Assert.True(snap.VramTotalMb > 0);
-        Assert.InRange(snap.LoadPercent, 0, 100);
-        Assert.InRange(snap.FanSpeedPercent, 0, 100);
-        Assert.True(snap.TemperatureC > 0 && snap.TemperatureC < 120);
+        bool hasNvml = File.Exists(@"C:\Windows\System32\nvml.dll");
+        bool isCi = string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+
+        if (hasNvml && !isCi)
+        {
+            Assert.True(snap.Available, "Expected NVIDIA GPU to be detected via NVML or nvidia-smi fallback.");
+            Assert.False(string.IsNullOrWhiteSpace(snap.Name));
+            Assert.True(snap.VramTotalMb > 0);
+            Assert.InRange(snap.LoadPercent, 0, 100);
+            Assert.InRange(snap.FanSpeedPercent, 0, 100);
+            Assert.True(snap.TemperatureC > 0 && snap.TemperatureC < 120);
+        }
+        else
+        {
+            // Headless CI / non-NVIDIA machines must degrade cleanly without throwing.
+            Assert.InRange(snap.LoadPercent, 0, 100);
+            Assert.InRange(snap.FanSpeedPercent, 0, 100);
+        }
     }
 
     [Fact]
@@ -129,8 +141,13 @@ public class TelemetryAndStateTests
     {
         var svc = new SystemControlService();
         var plans = svc.GetPowerPlans();
-        Assert.NotEmpty(plans);
-        Assert.Contains(plans, p => p.IsActive);
+        Assert.NotNull(plans);
+        bool isCi = string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+        if (!isCi)
+        {
+            Assert.NotEmpty(plans);
+            Assert.Contains(plans, p => p.IsActive);
+        }
     }
 
     [Fact]

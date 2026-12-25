@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build Frontend
+        working-directory: ui
+        shell: pwsh
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+      - name: Copy UI Bundle to wwwroot
+        shell: pwsh
+        run: |
+          $wwwroot = "src/AuxBay.App/wwwroot"
+          if (Test-Path $wwwroot) { Remove-Item $wwwroot -Recurse -Force }
+          New-Item -ItemType Directory -Path $wwwroot -Force | Out-Null
+          Copy-Item -Path "ui/dist/*" -Destination $wwwroot -Recurse -Force
+
+      - name: Run Unit Tests
+        shell: pwsh
+        run: |
+          dotnet restore AuxBay.sln
+          dotnet build AuxBay.sln -c Release --no-restore
+          dotnet test AuxBay.sln -c Release --no-build
+
+      - name: Publish Portable win-x64 Self-Contained Build
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $pubDir = "artifacts/AuxBay-$tag-win-x64"
+          dotnet publish src/AuxBay.App/AuxBay.App.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishReadyToRun=true `
+            -o $pubDir
+          Copy-Item README.md $pubDir
+          Copy-Item LICENSE $pubDir
+          Compress-Archive -Path "$pubDir/*" -DestinationPath "artifacts/AuxBay-$tag-win-x64.zip" -Force
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: AuxBay ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: artifacts/AuxBay-${{ steps.meta.outputs.tag }}-win-x64.zip
