@@ -32,6 +32,20 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
     }
 
+    public void ReleaseSingleInstanceMutex()
+    {
+        try
+        {
+            _singleInstanceMutex?.ReleaseMutex();
+        }
+        catch
+        {
+            // May not own mutex if already released.
+        }
+        _singleInstanceMutex?.Dispose();
+        _singleInstanceMutex = null;
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _singleInstanceMutex?.Dispose();

@@ -1,6 +1,17 @@
 export type AccentTheme = 'orange' | 'red' | 'cyan' | 'amber';
 export type LayoutPreset = 'balanced' | 'gaming' | 'focus';
-export type UtilityTab = 'notes' | 'timer' | 'launcher' | 'processes' | 'netdisk';
+export type UtilityTab =
+  | 'notes'
+  | 'timer'
+  | 'launcher'
+  | 'processes'
+  | 'netdisk'
+  | 'mixer'
+  | 'system'
+  | 'ping'
+  | 'clip'
+  | 'calc'
+  | 'cal';
 
 export type WidgetId =
   | 'gpu'
@@ -24,6 +35,9 @@ export interface CpuSnapshot {
   logicalCores: number;
   baseClockGhz: number;
   currentClockGhz: number;
+  temperatureC?: number | null;
+  temperatureSource: string;
+  isAdmin: boolean;
 }
 
 export interface GpuSnapshot {
@@ -79,6 +93,7 @@ export interface ProcessEntry {
 
 export interface AlertSnapshot {
   gpuThermalAlert: boolean;
+  cpuThermalAlert: boolean;
   ramHighAlert: boolean;
   activeMessages: string[];
 }
@@ -112,6 +127,59 @@ export interface AudioSnapshot {
   volumePercent: number;
   isMuted: boolean;
   deviceName: string;
+}
+
+export interface AudioDeviceInfo {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface AudioAppSession {
+  pid: number;
+  name: string;
+  volumePercent: number;
+  isMuted: boolean;
+}
+
+export interface AudioMixerSnapshot {
+  devices: AudioDeviceInfo[];
+  sessions: AudioAppSession[];
+}
+
+export interface PowerPlanInfo {
+  guid: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface PingSnapshot {
+  host: string;
+  currentMs?: number | null;
+  avgMs: number;
+  jitterMs: number;
+  lossPercent: number;
+  localIp: string;
+  online: boolean;
+  historyMs: number[];
+}
+
+export interface ClipboardEntry {
+  id: string;
+  text: string;
+  timestamp: string;
+}
+
+export interface SnippetItem {
+  id: string;
+  label: string;
+  text: string;
+}
+
+export interface DeadlineItem {
+  id: string;
+  title: string;
+  dateIso: string;
 }
 
 export interface WeatherSnapshot {
@@ -201,14 +269,18 @@ export interface AppState {
   autoStart: boolean;
   autoEcoMode: boolean;
   gpuTempAlertC: number;
+  cpuTempAlertC: number;
   ramUsageAlertPct: number;
   use24HourClock: boolean;
   weatherCity: string;
   weatherLat: number;
   weatherLon: number;
+  pingHost: string;
   notesText: string;
   todos: TodoItem[];
   launcherItems: LauncherItem[];
+  snippets: SnippetItem[];
+  deadlines: DeadlineItem[];
   pomodoro: PomodoroConfig;
 }
 

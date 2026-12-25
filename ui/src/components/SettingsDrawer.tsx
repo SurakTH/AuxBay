@@ -132,6 +132,24 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </div>
 
             <div className="setting-row">
+              <span>CPU thermal alert (°C)</span>
+              <input
+                type="number"
+                className="hw-input mono"
+                style={{ width: 72, textAlign: 'right' }}
+                min={45}
+                max={105}
+                value={state.cpuTempAlertC}
+                onChange={(e) =>
+                  onUpdateState((prev) => ({
+                    ...prev,
+                    cpuTempAlertC: Math.max(45, Math.min(105, Number(e.target.value) || 90)),
+                  }))
+                }
+              />
+            </div>
+
+            <div className="setting-row">
               <span>RAM usage alert (%)</span>
               <input
                 type="number"

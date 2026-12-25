@@ -26,6 +26,9 @@ public sealed class CpuSnapshot
     public int LogicalCores { get; set; }
     public double BaseClockGhz { get; set; }
     public double CurrentClockGhz { get; set; }
+    public double? TemperatureC { get; set; }
+    public string TemperatureSource { get; set; } = "none";
+    public bool IsAdmin { get; set; }
 }
 
 public sealed class GpuSnapshot
@@ -88,6 +91,7 @@ public sealed class ProcessEntry
 public sealed class AlertSnapshot
 {
     public bool GpuThermalAlert { get; set; }
+    public bool CpuThermalAlert { get; set; }
     public bool RamHighAlert { get; set; }
     public List<string> ActiveMessages { get; set; } = new();
 }
@@ -109,6 +113,67 @@ public sealed class AudioSnapshot
     public int VolumePercent { get; set; }
     public bool IsMuted { get; set; }
     public string DeviceName { get; set; } = "Default Output";
+}
+
+public sealed class AudioDeviceInfo
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool IsDefault { get; set; }
+}
+
+public sealed class AudioAppSession
+{
+    public int Pid { get; set; }
+    public string Name { get; set; } = "";
+    public int VolumePercent { get; set; }
+    public bool IsMuted { get; set; }
+}
+
+public sealed class AudioMixerSnapshot
+{
+    public List<AudioDeviceInfo> Devices { get; set; } = new();
+    public List<AudioAppSession> Sessions { get; set; } = new();
+}
+
+public sealed class PowerPlanInfo
+{
+    public string Guid { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool IsActive { get; set; }
+}
+
+public sealed class PingSnapshot
+{
+    public string Host { get; set; } = "1.1.1.1";
+    public double? CurrentMs { get; set; }
+    public double AvgMs { get; set; }
+    public double JitterMs { get; set; }
+    public double LossPercent { get; set; }
+    public string LocalIp { get; set; } = "0.0.0.0";
+    public bool Online { get; set; }
+    public List<double> HistoryMs { get; set; } = new();
+}
+
+public sealed class ClipboardEntry
+{
+    public string Id { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Timestamp { get; set; } = "";
+}
+
+public sealed class SnippetItem
+{
+    public string Id { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Text { get; set; } = "";
+}
+
+public sealed class DeadlineItem
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string DateIso { get; set; } = "";
 }
 
 public sealed class WeatherSnapshot
@@ -207,13 +272,17 @@ public sealed class AppState
     public bool AutoStart { get; set; }
     public bool AutoEcoMode { get; set; } = true;
     public int GpuTempAlertC { get; set; } = 85;
+    public int CpuTempAlertC { get; set; } = 90;
     public int RamUsageAlertPct { get; set; } = 90;
     public bool Use24HourClock { get; set; } = true;
     public string WeatherCity { get; set; } = "Bangkok";
     public double WeatherLat { get; set; } = 13.7563;
     public double WeatherLon { get; set; } = 100.5018;
+    public string PingHost { get; set; } = "1.1.1.1";
     public string NotesText { get; set; } = "";
     public List<TodoItem> Todos { get; set; } = new();
     public List<LauncherItem> LauncherItems { get; set; } = new();
+    public List<SnippetItem> Snippets { get; set; } = new();
+    public List<DeadlineItem> Deadlines { get; set; } = new();
     public PomodoroConfig Pomodoro { get; set; } = new();
 }

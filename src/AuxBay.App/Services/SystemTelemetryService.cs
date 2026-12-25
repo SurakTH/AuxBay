@@ -15,6 +15,7 @@ public sealed class SystemTelemetryService : IDisposable
     private const int SystemProcessorPerformanceInformation = 8;
 
     private readonly NvmlGpuMonitor _gpuMonitor = new();
+    private readonly CpuTemperatureService _cpuTempService = new();
     private readonly string _cpuName;
     private readonly int _logicalCores;
     private readonly int _cpuBaseMhz;
@@ -89,7 +90,7 @@ public sealed class SystemTelemetryService : IDisposable
         TryInitCpuPerfCounter();
     }
 
-    public TelemetrySnapshot Sample(bool ecoModeActive, bool autoEcoTriggered, int gpuTempAlertC, int ramUsageAlertPct)
+    public TelemetrySnapshot Sample(bool ecoModeActive, bool autoEcoTriggered, int gpuTempAlertC, int ramUsageAlertPct, int cpuTempAlertC = 90)
     {
         var cpu = SampleCpu();
         var gpu = _gpuMonitor.Sample();
@@ -97,7 +98,7 @@ public sealed class SystemTelemetryService : IDisposable
         var disk = SampleDisk();
         var net = SampleNetworkSnapshot();
         var procs = SampleProcessesIfDue(ecoModeActive);
-        var alerts = EvaluateAlerts(gpu, ram, gpuTempAlertC, ramUsageAlertPct);
+        var alerts = EvaluateAlerts(gpu, cpu, ram, gpuTempAlertC, cpuTempAlertC, ramUsageAlertPct);
 
         return new TelemetrySnapshot
         {
@@ -116,12 +117,21 @@ public sealed class SystemTelemetryService : IDisposable
     }
 
     public static AlertSnapshot EvaluateAlerts(GpuSnapshot gpu, RamSnapshot ram, int gpuTempThresholdC, int ramThresholdPct)
+        => EvaluateAlerts(gpu, new CpuSnapshot(), ram, gpuTempThresholdC, 0, ramThresholdPct);
+
+    public static AlertSnapshot EvaluateAlerts(GpuSnapshot gpu, CpuSnapshot cpu, RamSnapshot ram, int gpuTempThresholdC, int cpuTempThresholdC, int ramThresholdPct)
     {
         var alerts = new AlertSnapshot();
         if (gpu.Available && gpuTempThresholdC > 0 && gpu.TemperatureC >= gpuTempThresholdC)
         {
             alerts.GpuThermalAlert = true;
             alerts.ActiveMessages.Add($"GPU temp {gpu.TemperatureC}°C (>= {gpuTempThresholdC}°C)");
+        }
+
+        if (cpu.TemperatureC.HasValue && cpuTempThresholdC > 0 && cpu.TemperatureC.Value >= cpuTempThresholdC)
+        {
+            alerts.CpuThermalAlert = true;
+            alerts.ActiveMessages.Add($"CPU temp {cpu.TemperatureC.Value:F0}°C (>= {cpuTempThresholdC}°C)");
         }
 
         if (ramThresholdPct > 0 && ram.UsedPercent >= ramThresholdPct)
@@ -181,6 +191,8 @@ public sealed class SystemTelemetryService : IDisposable
             }
         }
 
+        var (cpuTempC, cpuTempSource) = _cpuTempService.Sample();
+
         return new CpuSnapshot
         {
             Name = _cpuName,
@@ -188,7 +200,10 @@ public sealed class SystemTelemetryService : IDisposable
             PerCorePercent = perCore,
             LogicalCores = _logicalCores,
             BaseClockGhz = baseGhz,
-            CurrentClockGhz = currentGhz
+            CurrentClockGhz = currentGhz,
+            TemperatureC = cpuTempC,
+            TemperatureSource = cpuTempSource,
+            IsAdmin = _cpuTempService.IsAdministrator
         };
     }
 
@@ -508,6 +523,7 @@ public sealed class SystemTelemetryService : IDisposable
     public void Dispose()
     {
         _gpuMonitor.Dispose();
+        _cpuTempService.Dispose();
         _diskReadCounter?.Dispose();
         _diskWriteCounter?.Dispose();
         _cpuPerfCounter?.Dispose();

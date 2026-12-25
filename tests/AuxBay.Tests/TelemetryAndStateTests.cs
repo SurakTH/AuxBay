@@ -118,4 +118,36 @@ public class TelemetryAndStateTests
         Assert.Equal("Rain", WeatherService.MapWeatherCode(61));
         Assert.Equal("Thunderstorm", WeatherService.MapWeatherCode(95));
     }
+
+    [Fact]
+    public void SystemControlService_ReturnsPowerPlans()
+    {
+        var svc = new SystemControlService();
+        var plans = svc.GetPowerPlans();
+        Assert.NotEmpty(plans);
+        Assert.Contains(plans, p => p.IsActive);
+    }
+
+    [Fact]
+    public void ClipboardHistoryService_DedupesAndClears()
+    {
+        var svc = new ClipboardHistoryService();
+        svc.Add("alpha");
+        svc.Add("beta");
+        svc.Add("alpha");
+        var list = svc.GetEntries();
+        Assert.Equal(2, list.Count);
+        Assert.Equal("alpha", list[0].Text);
+        svc.Clear();
+        Assert.Empty(svc.GetEntries());
+    }
+
+    [Fact]
+    public void AudioVolumeService_GetMixerSnapshotSucceeds()
+    {
+        var svc = new AudioVolumeService();
+        var mixer = svc.GetMixerSnapshot();
+        Assert.NotNull(mixer.Devices);
+        Assert.NotNull(mixer.Sessions);
+    }
 }

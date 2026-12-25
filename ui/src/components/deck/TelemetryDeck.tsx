@@ -1,5 +1,6 @@
 import React from 'react';
 import type { TelemetrySnapshot } from '../../types/dashboard';
+import { sendToHost } from '../../bridge/hostBridge';
 import { LedBarMeter } from '../hardware/LedBarMeter';
 import { Oscilloscope } from '../hardware/Oscilloscope';
 
@@ -30,6 +31,7 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
   const primaryDrive = disk?.drives[0];
 
   const gpuAlert = Boolean(telemetry?.alerts.gpuThermalAlert);
+  const cpuAlert = Boolean(telemetry?.alerts.cpuThermalAlert);
   const ramAlert = Boolean(telemetry?.alerts.ramHighAlert);
 
   const gpuLoad = gpu?.available ? Math.round(gpu.loadPercent) : 0;
@@ -124,8 +126,11 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
           {/* RIGHT HERO: CPU */}
           <div className="hero-half">
             <div className="hero-top">
-              <div className="silkscreen" style={{ fontSize: 9.5, minWidth: 0 }}>
-                <span className="led-pip" style={{ width: 5, height: 5, background: 'var(--ink-primary)' }} />
+              <div className="silkscreen" style={{ fontSize: 9.5, minWidth: 0, flex: 1 }}>
+                <span
+                  className={`led-pip${cpuAlert ? ' alert' : ''}`}
+                  style={{ width: 5, height: 5, background: cpuAlert ? undefined : 'var(--ink-primary)' }}
+                />
                 <span>CPU ·</span>
                 <strong
                   style={{
@@ -133,16 +138,41 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    maxWidth: 185,
+                    minWidth: 0,
                   }}
                   title={cpu?.name}
                 >
                   {cpuShort}
                 </strong>
               </div>
-              <span className="mono" style={{ fontSize: 11, color: 'var(--ink-primary)', fontWeight: 600 }}>
-                {cpuGhz} GHz
-              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                {cpu?.temperatureC != null ? (
+                  <span
+                    className="mono"
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: cpuAlert ? 'var(--led-alert)' : 'var(--ink-primary)',
+                    }}
+                    title={`CPU Temp source: ${cpu.temperatureSource.toUpperCase()}`}
+                  >
+                    {Math.round(cpu.temperatureC)}°C
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="bezel-chip"
+                    style={{ height: 18, padding: '0 6px', fontSize: 9 }}
+                    title="Restart AuxBay as Administrator to enable built-in CPU temperature sensor (LibreHardwareMonitor)"
+                    onClick={() => sendToHost('app:restartAsAdmin')}
+                  >
+                    TEMP [ADMIN]
+                  </button>
+                )}
+                <span className="mono" style={{ fontSize: 11, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                  {cpuGhz} GHz
+                </span>
+              </div>
             </div>
 
             <div className="hero-metrics">
@@ -236,11 +266,11 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
             </span>
           </div>
           <LedBarMeter value={netActivityPct} segments={18} height={7} mode="accent" />
-          <div className="silkscreen" style={{ fontSize: 9, justifyContent: 'space-between' }}>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 80 }}>
+          <div className="silkscreen" style={{ fontSize: 9, justifyContent: 'space-between', minWidth: 0, gap: 6 }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }} title={net?.adapterName}>
               {net?.adapterName || 'OFFLINE'}
             </span>
-            <span>↑ {formatRate(netUl)}</span>
+            <span style={{ flexShrink: 0 }}>↑ {formatRate(netUl)}</span>
           </div>
         </div>
 

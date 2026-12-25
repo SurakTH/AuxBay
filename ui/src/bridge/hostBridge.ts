@@ -93,12 +93,14 @@ export function createDefaultState(): AppState {
     autoStart: false,
     autoEcoMode: true,
     gpuTempAlertC: 85,
+    cpuTempAlertC: 90,
     ramUsageAlertPct: 90,
     use24HourClock: true,
     weatherCity: 'Bangkok',
     weatherLat: 13.7563,
     weatherLon: 100.5018,
-    notesText: 'AuxBay MK-II scratchpad.\nAuto-saved locally — press keys 1–5 to switch utility modules.',
+    pingHost: '1.1.1.1',
+    notesText: 'AuxBay MK-III scratchpad.\nAuto-saved locally — press keys 1–5 to switch utility modules.',
     todos: [
       { id: 'todo-1', text: 'Hover Restore/Maximize button for Win11 Snap Layouts', done: false },
       { id: 'todo-2', text: 'Drag or scroll the mixer fader to adjust volume', done: false },
@@ -109,6 +111,14 @@ export function createDefaultState(): AppState {
       { id: 'lnk-taskmgr', label: 'Task Mgr', target: 'taskmgr.exe', icon: 'activity' },
       { id: 'lnk-notepad', label: 'Notepad', target: 'notepad.exe', icon: 'file' },
       { id: 'lnk-settings', label: 'Settings', target: 'ms-settings:', icon: 'settings' },
+    ],
+    snippets: [
+      { id: 'snp-1', label: 'Repo SSH', text: 'git@github.com:SurakTH/AuxBay.git' },
+      { id: 'snp-2', label: 'DNS Check', text: 'ipconfig /flushdns' },
+    ],
+    deadlines: [
+      { id: 'dl-1', title: 'AuxBay MK-III Release', dateIso: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10) },
+      { id: 'dl-2', title: 'System Cleanup', dateIso: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) },
     ],
     pomodoro: {
       focusMinutes: 25,
@@ -178,9 +188,9 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
   };
   const mockAudio: AudioSnapshot = {
     available: true,
-    volumePercent: 64,
+    volumePercent: 52,
     isMuted: false,
-    deviceName: 'Speakers (Realtek Audio)',
+    deviceName: 'Headphones (OPPO Enco Buds2)',
   };
   const mockWeather: WeatherSnapshot = {
     available: true,
@@ -203,6 +213,49 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
     handler({ type: 'media', payload: mockMedia });
     handler({ type: 'audio', payload: mockAudio });
     handler({ type: 'weather', payload: mockWeather });
+    handler({
+      type: 'audio:mixer',
+      payload: {
+        devices: [
+          { id: 'dev-1', name: 'Headphones (OPPO Enco Buds2)', isDefault: true },
+          { id: 'dev-2', name: 'Speakers (Realtek High Definition Audio)', isDefault: false },
+          { id: 'dev-3', name: 'LG ULTRAGEAR (NVIDIA High Definition Audio)', isDefault: false },
+        ],
+        sessions: [
+          { pid: 101, name: 'chrome', volumePercent: 72, isMuted: false },
+          { pid: 202, name: 'Discord', volumePercent: 100, isMuted: false },
+          { pid: 303, name: 'Spotify', volumePercent: 48, isMuted: false },
+        ],
+      },
+    });
+    handler({
+      type: 'system:powerPlans',
+      payload: [
+        { guid: 'p-1', name: 'Balanced', isActive: false },
+        { guid: 'p-2', name: 'High performance', isActive: true },
+        { guid: 'p-3', name: 'Power saver', isActive: false },
+      ],
+    });
+    handler({
+      type: 'clipboard:history',
+      payload: [
+        { id: 'cb-1', text: 'git@github.com:SurakTH/AuxBay.git', timestamp: '03:51:12' },
+        { id: 'cb-2', text: 'https://github.com/SurakTH/AuxBay', timestamp: '03:49:04' },
+      ],
+    });
+    handler({
+      type: 'ping:update',
+      payload: {
+        host: '1.1.1.1',
+        currentMs: 14,
+        avgMs: 15.2,
+        jitterMs: 1.8,
+        lossPercent: 0,
+        localIp: '192.168.1.105',
+        online: true,
+        historyMs: [15, 14, 16, 15, 13, 14, 18, 15, 14, 15, 14, 16],
+      },
+    });
   }, 50);
 
   const timer = window.setInterval(() => {
@@ -212,14 +265,17 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
     const snap: TelemetrySnapshot = {
       timestampMs: Date.now(),
       cpu: {
-        name: 'AMD Ryzen 7 7800X3D',
+        name: 'Intel Core i7-14700',
         totalPercent: cpuLoad,
-        perCorePercent: Array.from({ length: 16 }, (_, i) =>
+        perCorePercent: Array.from({ length: 20 }, (_, i) =>
           Math.max(2, Math.min(98, Math.round(cpuLoad + Math.sin(tick + i) * 16))),
         ),
-        logicalCores: 16,
-        baseClockGhz: 4.2,
+        logicalCores: 28,
+        baseClockGhz: 2.1,
         currentClockGhz: Math.round((4.55 + Math.sin(tick / 4) * 0.35) * 100) / 100,
+        temperatureC: 52 + Math.round(Math.sin(tick / 5) * 4),
+        temperatureSource: 'mock',
+        isAdmin: false,
       },
       gpu: {
         available: true,
@@ -246,7 +302,7 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
         writeMbPerSec: Math.round(Math.random() * 16 * 10) / 10,
       },
       network: {
-        adapterName: 'Ethernet',
+        adapterName: 'vEthernet (External-LAN)',
         downloadBytesPerSec: Math.round((0.8 + Math.random() * 4.5) * 1_000_000),
         uploadBytesPerSec: Math.round((0.1 + Math.random() * 0.9) * 1_000_000),
         linkSpeedMbps: 1000,
@@ -262,7 +318,7 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
       uptimeSeconds: 18940 + tick,
       ecoModeActive: false,
       autoEcoTriggered: false,
-      alerts: { gpuThermalAlert: false, ramHighAlert: false, activeMessages: [] },
+      alerts: { gpuThermalAlert: false, cpuThermalAlert: false, ramHighAlert: false, activeMessages: [] },
     };
     handler({ type: 'telemetry', payload: snap });
   }, 1000);

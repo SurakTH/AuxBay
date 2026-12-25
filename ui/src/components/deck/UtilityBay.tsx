@@ -19,28 +19,48 @@ import {
 } from 'lucide-react';
 import type {
   AppState,
+  AudioMixerSnapshot,
+  ClipboardEntry,
   LauncherItem,
+  PingSnapshot,
+  PowerPlanInfo,
   TelemetrySnapshot,
   UtilityTab,
 } from '../../types/dashboard';
 import { sendToHost } from '../../bridge/hostBridge';
 import { LedBarMeter } from '../hardware/LedBarMeter';
 import { Oscilloscope } from '../hardware/Oscilloscope';
+import { MixerModule } from './modules/MixerModule';
+import { SystemModule } from './modules/SystemModule';
+import { PingModule } from './modules/PingModule';
+import { ClipboardModule } from './modules/ClipboardModule';
+import { CalculatorModule } from './modules/CalculatorModule';
+import { CalendarModule } from './modules/CalendarModule';
 
 interface UtilityBayProps {
   state: AppState;
   telemetry: TelemetrySnapshot | null;
   dlHistory: number[];
   ulHistory: number[];
+  mixer: AudioMixerSnapshot | null;
+  powerPlans: PowerPlanInfo[];
+  ping: PingSnapshot | null;
+  clipboardHistory: ClipboardEntry[];
   onUpdateState: (updater: (prev: AppState) => AppState) => void;
 }
 
 const MODES: { id: UtilityTab; code: string; label: string }[] = [
-  { id: 'notes', code: '01', label: 'TASKS & NOTES' },
-  { id: 'timer', code: '02', label: 'FOCUS TIMER' },
-  { id: 'launcher', code: '03', label: 'QUICK LAUNCH' },
-  { id: 'processes', code: '04', label: 'PROCESSES' },
-  { id: 'netdisk', code: '05', label: 'NET & STORAGE' },
+  { id: 'notes', code: '01', label: 'TASKS' },
+  { id: 'timer', code: '02', label: 'TIMER' },
+  { id: 'launcher', code: '03', label: 'LAUNCH' },
+  { id: 'processes', code: '04', label: 'PROCS' },
+  { id: 'netdisk', code: '05', label: 'NET' },
+  { id: 'mixer', code: '06', label: 'MIXER' },
+  { id: 'system', code: '07', label: 'SYSTEM' },
+  { id: 'ping', code: '08', label: 'PING' },
+  { id: 'clip', code: '09', label: 'CLIP' },
+  { id: 'calc', code: '10', label: 'CALC' },
+  { id: 'cal', code: '11', label: 'CAL' },
 ];
 
 type TimerMode = 'focus' | 'short' | 'long';
@@ -98,6 +118,10 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
   telemetry,
   dlHistory,
   ulHistory,
+  mixer,
+  powerPlans,
+  ping,
+  clipboardHistory,
   onUpdateState,
 }) => {
   const activeTab = state.activeUtilityTab || 'notes';
@@ -661,6 +685,35 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === 'mixer' && <MixerModule mixer={mixer} />}
+
+        {activeTab === 'system' && <SystemModule powerPlans={powerPlans} />}
+
+        {activeTab === 'ping' && (
+          <PingModule
+            ping={ping}
+            defaultHost={state.pingHost}
+            onChangeHost={(pingHost) => onUpdateState((prev) => ({ ...prev, pingHost }))}
+          />
+        )}
+
+        {activeTab === 'clip' && (
+          <ClipboardModule
+            history={clipboardHistory}
+            snippets={state.snippets}
+            onSnippetsChange={(snippets) => onUpdateState((prev) => ({ ...prev, snippets }))}
+          />
+        )}
+
+        {activeTab === 'calc' && <CalculatorModule />}
+
+        {activeTab === 'cal' && (
+          <CalendarModule
+            deadlines={state.deadlines}
+            onDeadlinesChange={(deadlines) => onUpdateState((prev) => ({ ...prev, deadlines }))}
+          />
         )}
       </div>
       )}

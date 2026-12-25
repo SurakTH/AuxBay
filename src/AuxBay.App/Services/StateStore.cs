@@ -10,7 +10,11 @@ namespace AuxBay.App.Services;
 public sealed class StateStore
 {
     public static readonly string[] ValidAccents = { "orange", "red", "cyan", "amber" };
-    public static readonly string[] ValidUtilityTabs = { "notes", "timer", "launcher", "processes", "netdisk" };
+    public static readonly string[] ValidUtilityTabs =
+    {
+        "notes", "timer", "launcher", "processes", "netdisk",
+        "mixer", "system", "ping", "clip", "calc", "cal"
+    };
 
     public static readonly string[] AllWidgetIds =
     {
@@ -62,8 +66,12 @@ public sealed class StateStore
                 state.Pomodoro ??= new PomodoroConfig();
                 state.Todos ??= new List<TodoItem>();
                 state.LauncherItems ??= CreateDefaultLauncherItems();
+                state.Snippets ??= CreateDefaultSnippets();
+                state.Deadlines ??= new List<DeadlineItem>();
                 if (state.GpuTempAlertC <= 0) state.GpuTempAlertC = 85;
+                if (state.CpuTempAlertC <= 0) state.CpuTempAlertC = 90;
                 if (state.RamUsageAlertPct <= 0) state.RamUsageAlertPct = 90;
+                if (string.IsNullOrWhiteSpace(state.PingHost)) state.PingHost = "1.1.1.1";
                 if (string.IsNullOrWhiteSpace(state.AccentTheme) ||
                     state.AccentTheme.Equals("ice", StringComparison.OrdinalIgnoreCase) ||
                     !ValidAccents.Contains(state.AccentTheme, StringComparer.OrdinalIgnoreCase))
@@ -152,11 +160,13 @@ public sealed class StateStore
         AutoStart = false,
         AutoEcoMode = true,
         GpuTempAlertC = 85,
+        CpuTempAlertC = 90,
         RamUsageAlertPct = 90,
         Use24HourClock = true,
         WeatherCity = "Bangkok",
         WeatherLat = 13.7563,
         WeatherLon = 100.5018,
+        PingHost = "1.1.1.1",
         NotesText = "Welcome to AuxBay.\nUse Customize in the top bar to reorder or resize cards.",
         Todos = new List<TodoItem>
         {
@@ -164,6 +174,8 @@ public sealed class StateStore
             new() { Id = "todo-2", Text = "Press F11 for borderless fullscreen", Done = false }
         },
         LauncherItems = CreateDefaultLauncherItems(),
+        Snippets = CreateDefaultSnippets(),
+        Deadlines = new List<DeadlineItem>(),
         Pomodoro = new PomodoroConfig(),
         Widgets = CreateDefaultWidgets()
     };
@@ -183,6 +195,12 @@ public sealed class StateStore
         new() { Id = "launcher", Visible = true, Span = 1 },
         new() { Id = "processes", Visible = true, Span = 2 },
         new() { Id = "notes", Visible = true, Span = 2 }
+    };
+
+    public static List<SnippetItem> CreateDefaultSnippets() => new()
+    {
+        new() { Id = "snp-1", Label = "Repo SSH", Text = "git@github.com:SurakTH/AuxBay.git" },
+        new() { Id = "snp-2", Label = "DNS Check", Text = "ipconfig /flushdns" }
     };
 
     public static List<LauncherItem> CreateDefaultLauncherItems() => new()

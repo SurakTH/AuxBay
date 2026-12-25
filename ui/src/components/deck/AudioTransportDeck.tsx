@@ -35,12 +35,25 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
   return (
     <section className="module-plate">
       <div className="module-head">
-        <div className="silkscreen">
+        <div className="silkscreen" style={{ flexShrink: 0 }}>
           <span className={`led-pip${media?.isPlaying ? ' ok' : ''}`} />
           <span>AUD-03 //</span>
           <strong>{hasSession ? (media?.appName || 'TRANSPORT') : 'TRANSPORT IDLE'}</strong>
         </div>
-        <span className="silkscreen" style={{ fontSize: 9, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        <span
+          className="silkscreen"
+          style={{
+            fontSize: 9.5,
+            flex: 1,
+            minWidth: 0,
+            display: 'block',
+            textAlign: 'right',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+          title={audio?.deviceName}
+        >
           {audio?.deviceName || 'OUTPUT'}
         </span>
       </div>

@@ -37,11 +37,11 @@ public partial class MainWindow : Window
 
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpShowWindow = 0x0040;
-    private const int WmGetMinMaxInfo = 0x0024;
     private const int WmNcHitTest = 0x0084;
     private const int WmNcLButtonDown = 0x00A1;
     private const int WmNcLButtonUp = 0x00A2;
     private const int WmNcMouseLeave = 0x02A2;
+    private const int WmClipboardUpdate = 0x031D;
     private const int HtMaxButton = 9;
     private const int MonitorDefaultToNearest = 2;
 
@@ -92,12 +92,22 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr handle);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
     private readonly StateStore _stateStore = new();
     private readonly SystemTelemetryService _telemetry = new();
     private readonly MediaSessionService _mediaService = new();
     private readonly AudioVolumeService _audioService = new();
     private readonly WeatherService _weatherService = new();
+    private readonly SystemControlService _systemControl = new();
+    private readonly PingMonitorService _pingService = new();
+    private readonly ClipboardHistoryService _clipboardHistory = new();
     private readonly CancellationTokenSource _cts = new();
+    private bool _pingActive;
 
     private AppState _state;
     private NotifyIcon? _trayIcon;
@@ -143,34 +153,31 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         _hwndSource = HwndSource.FromHwnd(hwnd);
         _hwndSource?.AddHook(WndProc);
+        if (hwnd != IntPtr.Zero)
+        {
+            AddClipboardFormatListener(hwnd);
+        }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         switch (msg)
         {
-            case WmGetMinMaxInfo:
-            {
-                if (!_isFullscreen)
+            case WmClipboardUpdate:
+                try
                 {
-                    IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-                    if (monitor != IntPtr.Zero)
+                    if (System.Windows.Clipboard.ContainsText())
                     {
-                        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-                        if (GetMonitorInfo(monitor, ref mi))
-                        {
-                            var mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
-                            mmi.ptMaxPosition.X = Math.Abs(mi.rcWork.Left - mi.rcMonitor.Left);
-                            mmi.ptMaxPosition.Y = Math.Abs(mi.rcWork.Top - mi.rcMonitor.Top);
-                            mmi.ptMaxSize.X = Math.Abs(mi.rcWork.Right - mi.rcWork.Left);
-                            mmi.ptMaxSize.Y = Math.Abs(mi.rcWork.Bottom - mi.rcWork.Top);
-                            Marshal.StructureToPtr(mmi, lParam, true);
-                        }
+                        string text = System.Windows.Clipboard.GetText();
+                        _clipboardHistory.Add(text);
+                        PostMessage("clipboard:history", _clipboardHistory.GetEntries());
                     }
-                    handled = true;
+                }
+                catch
+                {
+                    // Ignore transient clipboard lock by another app.
                 }
                 break;
-            }
 
             case WmNcHitTest:
             {
@@ -256,6 +263,10 @@ public partial class MainWindow : Window
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
         UpdateCaptionGlyph();
+        RootGrid.Margin = WindowState == WindowState.Maximized && !_isFullscreen
+            ? new Thickness(7)
+            : new Thickness(0);
+
         if (_suppressPlacementSave || _isFullscreen) return;
 
         if (WindowState == WindowState.Maximized)
@@ -469,6 +480,17 @@ public partial class MainWindow : Window
         _isFullscreen = fullscreen;
         _state.IsFullscreen = fullscreen;
         _stateStore.Save(_state);
+
+        if (fullscreen)
+        {
+            WindowStyle = WindowStyle.None;
+            RootGrid.Margin = new Thickness(0);
+        }
+        else
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+        }
+
         MoveToMonitor(_currentMonitorIndex, saveState: false);
         UpdateBezelControls();
     }
@@ -665,9 +687,39 @@ public partial class MainWindow : Window
 
     private void StartBackgroundLoops()
     {
+        _pingService.SetHost(_state.PingHost);
         _ = Task.Run(() => TelemetryLoopAsync(_cts.Token));
         _ = Task.Run(() => MediaAndAudioLoopAsync(_cts.Token));
+        _ = Task.Run(() => PingLoopAsync(_cts.Token));
         _ = Task.Run(() => RefreshWeatherAsync(force: true));
+    }
+
+    private async Task PingLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (_pingActive)
+                {
+                    var snap = await _pingService.SampleAsync();
+                    PostMessage("ping:update", snap);
+                    await Task.Delay(2000, ct);
+                }
+                else
+                {
+                    await Task.Delay(400, ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                await Task.Delay(2000, ct);
+            }
+        }
     }
 
     private async Task TelemetryLoopAsync(CancellationToken ct)
@@ -691,7 +743,8 @@ public partial class MainWindow : Window
                     ecoActive,
                     _autoEcoTriggered,
                     _state.GpuTempAlertC,
-                    _state.RamUsageAlertPct);
+                    _state.RamUsageAlertPct,
+                    _state.CpuTempAlertC);
 
                 _ = Dispatcher.BeginInvoke(() => UpdateAlertBadge(snapshot.Alerts));
                 PostMessage("telemetry", snapshot);
@@ -914,11 +967,135 @@ public partial class MainWindow : Window
                         PostMessage("state", _state);
                     }
                     break;
+
+                case "app:restartAsAdmin":
+                    RestartAsAdmin();
+                    break;
+
+                case "audio:getMixer":
+                    PostMessage("audio:mixer", _audioService.GetMixerSnapshot());
+                    break;
+
+                case "audio:setDevice":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("id", out var devIdEl))
+                    {
+                        _audioService.SetDefaultOutputDevice(devIdEl.GetString() ?? "");
+                        var audio = _audioService.GetSnapshot();
+                        _lastAudioJson = JsonSerializer.Serialize(audio, JsonOptions);
+                        PostMessage("audio", audio);
+                        PostMessage("audio:mixer", _audioService.GetMixerSnapshot());
+                    }
+                    break;
+
+                case "audio:setAppVolume":
+                    if (payload.ValueKind == JsonValueKind.Object &&
+                        payload.TryGetProperty("pid", out var pidEl) &&
+                        payload.TryGetProperty("volume", out var appVolEl))
+                    {
+                        _audioService.SetAppVolume(pidEl.GetInt32(), appVolEl.GetInt32());
+                        PostMessage("audio:mixer", _audioService.GetMixerSnapshot());
+                    }
+                    break;
+
+                case "audio:toggleAppMute":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("pid", out var mutePidEl))
+                    {
+                        _audioService.ToggleAppMute(mutePidEl.GetInt32());
+                        PostMessage("audio:mixer", _audioService.GetMixerSnapshot());
+                    }
+                    break;
+
+                case "system:getPowerPlans":
+                    PostMessage("system:powerPlans", _systemControl.GetPowerPlans());
+                    break;
+
+                case "system:setPowerPlan":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("guid", out var guidEl))
+                    {
+                        _systemControl.SetPowerPlan(guidEl.GetString() ?? "");
+                        PostMessage("system:powerPlans", _systemControl.GetPowerPlans());
+                    }
+                    break;
+
+                case "system:action":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("action", out var actEl))
+                    {
+                        _systemControl.ExecuteAction(actEl.GetString() ?? "");
+                    }
+                    break;
+
+                case "ping:setActive":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("active", out var paEl))
+                    {
+                        _pingActive = paEl.GetBoolean();
+                    }
+                    break;
+
+                case "ping:setHost":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("host", out var hostEl))
+                    {
+                        string h = hostEl.GetString() ?? "1.1.1.1";
+                        _pingService.SetHost(h);
+                        _state.PingHost = h;
+                        _stateStore.Save(_state);
+                        var snap = await _pingService.SampleAsync();
+                        PostMessage("ping:update", snap);
+                    }
+                    break;
+
+                case "clipboard:getHistory":
+                    PostMessage("clipboard:history", _clipboardHistory.GetEntries());
+                    break;
+
+                case "clipboard:copy":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("text", out var cpEl))
+                    {
+                        string text = cpEl.GetString() ?? "";
+                        if (!string.IsNullOrEmpty(text))
+                        {
+                            try { System.Windows.Clipboard.SetText(text); } catch { }
+                        }
+                    }
+                    break;
+
+                case "clipboard:clearHistory":
+                    _clipboardHistory.Clear();
+                    PostMessage("clipboard:history", _clipboardHistory.GetEntries());
+                    break;
             }
         }
         catch
         {
             // Ignore malformed bridge messages.
+        }
+    }
+
+    private void RestartAsAdmin()
+    {
+        try
+        {
+            string? exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe)) return;
+
+            var app = (App)System.Windows.Application.Current;
+            app.ReleaseSingleInstanceMutex();
+
+            Process.Start(new ProcessStartInfo(exe)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            });
+
+            _exiting = true;
+            app.Shutdown();
+        }
+        catch (Win32Exception)
+        {
+            PostMessage("toast", new { kind = "error", message = "Administrator elevation cancelled." });
+        }
+        catch (Exception ex)
+        {
+            PostMessage("toast", new { kind = "error", message = $"Restart failed: {ex.Message}" });
         }
     }
 
@@ -972,7 +1149,8 @@ public partial class MainWindow : Window
             _ecoManualOverride || _autoEcoTriggered,
             _autoEcoTriggered,
             _state.GpuTempAlertC,
-            _state.RamUsageAlertPct);
+            _state.RamUsageAlertPct,
+            _state.CpuTempAlertC);
         PostMessage("telemetry", snap);
 
         var audio = _audioService.GetSnapshot();
@@ -1154,6 +1332,11 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            RemoveClipboardFormatListener(hwnd);
+        }
         _hwndSource?.RemoveHook(WndProc);
         _cts.Cancel();
         _telemetry.Dispose();

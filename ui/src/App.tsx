@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AppState,
+  AudioMixerSnapshot,
   AudioSnapshot,
   CitySearchResult,
+  ClipboardEntry,
   MediaSnapshot,
+  PingSnapshot,
+  PowerPlanInfo,
   TelemetrySnapshot,
   WeatherSnapshot,
   WindowStateSnapshot,
@@ -37,6 +41,10 @@ export const App: React.FC = () => {
   const [ulHistory, setUlHistory] = useState<number[]>([]);
   const [media, setMedia] = useState<MediaSnapshot | null>(null);
   const [audio, setAudio] = useState<AudioSnapshot | null>(null);
+  const [mixer, setMixer] = useState<AudioMixerSnapshot | null>(null);
+  const [powerPlans, setPowerPlans] = useState<PowerPlanInfo[]>([]);
+  const [ping, setPing] = useState<PingSnapshot | null>(null);
+  const [clipboardHistory, setClipboardHistory] = useState<ClipboardEntry[]>([]);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [cityResults, setCityResults] = useState<CitySearchResult[]>([]);
   const [windowState, setWindowState] = useState<WindowStateSnapshot>({
@@ -90,6 +98,18 @@ export const App: React.FC = () => {
           break;
         case 'audio':
           setAudio(msg.payload as AudioSnapshot);
+          break;
+        case 'audio:mixer':
+          setMixer(msg.payload as AudioMixerSnapshot);
+          break;
+        case 'system:powerPlans':
+          setPowerPlans((msg.payload as PowerPlanInfo[]) || []);
+          break;
+        case 'ping:update':
+          setPing(msg.payload as PingSnapshot);
+          break;
+        case 'clipboard:history':
+          setClipboardHistory((msg.payload as ClipboardEntry[]) || []);
           break;
         case 'weather':
           setWeather(msg.payload as WeatherSnapshot);
@@ -152,7 +172,7 @@ export const App: React.FC = () => {
             <div className="preview-brand">
               <span className="led-pip on" style={{ width: 7, height: 7 }} />
               <span>AUXBAY</span>
-              <span className="preview-mk">MK-II</span>
+              <span className="preview-mk">MK-III</span>
             </div>
             <button
               type="button"
@@ -211,6 +231,10 @@ export const App: React.FC = () => {
           telemetry={telemetry}
           dlHistory={dlHistory}
           ulHistory={ulHistory}
+          mixer={mixer}
+          powerPlans={powerPlans}
+          ping={ping}
+          clipboardHistory={clipboardHistory}
           onUpdateState={updateState}
         />
       </main>
