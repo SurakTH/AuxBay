@@ -1,0 +1,272 @@
+﻿<Window x:Class="AuxBay.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="AuxBay MK-II"
+        Background="#090A0C"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        MinWidth="460"
+        MinHeight="520"
+        Width="1200"
+        Height="740">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="36"
+                      ResizeBorderThickness="6"
+                      GlassFrameThickness="0"
+                      CornerRadius="0" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="BezelButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#8C919B" />
+            <Setter Property="BorderBrush" Value="#22252C" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="FontFamily" Value="Consolas, Cascadia Mono" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1B1E24" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#343843" />
+                                <Setter Property="Foreground" Value="#EFECE6" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#242830" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CaptionIconButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#9CA1AB" />
+            <Setter Property="Width" Value="42" />
+            <Setter Property="Height" Value="35" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1B1E24" />
+                                <Setter Property="Foreground" Value="#EFECE6" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#252932" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CaptionCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource CaptionIconButtonStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#C42B1C" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#A52317" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Background="#0D0E10">
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="BezelRow" Height="36" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Native WPF 36px Top Bezel (Supports Aero Snap, Double-Click Maximize, and Win11 Snap Layouts) -->
+        <Border x:Name="TopBezel"
+                Grid.Row="0"
+                Background="#090A0C"
+                BorderBrush="#22252C"
+                BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="False">
+                <!-- Left: Brand + Telemetry LED + Alert Badge -->
+                <StackPanel DockPanel.Dock="Left"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="12,0,0,0">
+                    <Rectangle x:Name="BrandLed"
+                               Width="7"
+                               Height="7"
+                               Fill="#FF4F00"
+                               VerticalAlignment="Center"
+                               Margin="0,0,8,0" />
+                    <TextBlock Text="AUXBAY"
+                               Foreground="#EFECE6"
+                               FontFamily="Segoe UI, sans-serif"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="MK-II"
+                               Foreground="#5C616B"
+                               FontFamily="Consolas, Cascadia Mono"
+                               FontSize="10"
+                               VerticalAlignment="Center"
+                               Margin="6,1,12,0" />
+
+                    <Button x:Name="EcoButton"
+                            Style="{StaticResource BezelButtonStyle}"
+                            Click="EcoButton_Click"
+                            ToolTip="Toggle Eco Mode (3 Hz refresh, animations paused)">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Rectangle x:Name="EcoLed"
+                                       Width="5"
+                                       Height="5"
+                                       Fill="#2FD67B"
+                                       Margin="0,0,6,0" />
+                            <TextBlock x:Name="EcoText"
+                                       Text="LIVE 1Hz"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Border x:Name="AlertBadge"
+                            Visibility="Collapsed"
+                            Background="#24090C"
+                            BorderBrush="#FF2A3C"
+                            BorderThickness="1"
+                            CornerRadius="2"
+                            Height="22"
+                            Padding="7,0"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Rectangle Width="5" Height="5" Fill="#FF2A3C" Margin="0,0,5,0" />
+                            <TextBlock x:Name="AlertText"
+                                       Text=""
+                                       Foreground="#FF6470"
+                                       FontFamily="Consolas, Cascadia Mono"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Right: Monitor Switcher + Instrument Controls + Native Caption Buttons -->
+                <StackPanel DockPanel.Dock="Right"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Stretch">
+                    <StackPanel x:Name="MonitorButtonsPanel"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="0,0,6,0" />
+
+                    <Button x:Name="PinButton"
+                            Style="{StaticResource BezelButtonStyle}"
+                            Content="PIN"
+                            Margin="0,0,4,0"
+                            VerticalAlignment="Center"
+                            Click="PinButton_Click"
+                            ToolTip="Always on top" />
+
+                    <Button x:Name="FullscreenButton"
+                            Style="{StaticResource BezelButtonStyle}"
+                            Content="F11"
+                            Margin="0,0,4,0"
+                            VerticalAlignment="Center"
+                            Click="FullscreenButton_Click"
+                            ToolTip="Borderless fullscreen (F11)" />
+
+                    <Button x:Name="SettingsButton"
+                            Style="{StaticResource BezelButtonStyle}"
+                            Content="SET"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            Click="SettingsButton_Click"
+                            ToolTip="Settings" />
+
+                    <Rectangle Width="1"
+                               Height="16"
+                               Fill="#22252C"
+                               VerticalAlignment="Center"
+                               Margin="0,0,2,0" />
+
+                    <Button x:Name="MinimizeButton"
+                            Style="{StaticResource CaptionIconButtonStyle}"
+                            Click="MinimizeButton_Click"
+                            ToolTip="Minimize">
+                        <Path Data="M 0,5 H 10"
+                              Width="10"
+                              Height="10"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.1" />
+                    </Button>
+
+                    <Button x:Name="MaxRestoreButton"
+                            Style="{StaticResource CaptionIconButtonStyle}"
+                            Click="MaxRestoreButton_Click"
+                            ToolTip="Maximize / Restore">
+                        <Path x:Name="MaxRestoreIcon"
+                              Data="M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z"
+                              Width="10"
+                              Height="10"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.1"
+                              Fill="Transparent" />
+                    </Button>
+
+                    <Button x:Name="CloseButton"
+                            Style="{StaticResource CaptionCloseButtonStyle}"
+                            Click="CloseButton_Click"
+                            ToolTip="Hide to tray / Close">
+                        <Path Data="M 0.5,0.5 L 9.5,9.5 M 9.5,0.5 L 0.5,9.5"
+                              Width="10"
+                              Height="10"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.1" />
+                    </Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <wv2:WebView2 x:Name="Browser"
+                      Grid.Row="1"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Stretch" />
+    </Grid>
+</Window>

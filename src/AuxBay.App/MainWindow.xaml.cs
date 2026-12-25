@@ -1,0 +1,1111 @@
+﻿using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Forms;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using AuxBay.App.Models;
+using AuxBay.App.Services;
+using Microsoft.Web.WebView2.Core;
+using Brush = System.Windows.Media.Brush;
+using Brushes = System.Windows.Media.Brushes;
+using Color = System.Drawing.Color;
+using MediaColor = System.Windows.Media.Color;
+using Point = System.Windows.Point;
+
+namespace AuxBay.App;
+
+public partial class MainWindow : Window
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpShowWindow = 0x0040;
+    private const int WmGetMinMaxInfo = 0x0024;
+    private const int WmNcHitTest = 0x0084;
+    private const int WmNcLButtonDown = 0x00A1;
+    private const int WmNcLButtonUp = 0x00A2;
+    private const int WmNcMouseLeave = 0x02A2;
+    private const int HtMaxButton = 9;
+    private const int MonitorDefaultToNearest = 2;
+
+    private static readonly Geometry MaximizeGeo = Geometry.Parse("M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z");
+    private static readonly Geometry RestoreGeo = Geometry.Parse("M 0.5,2.5 H 7.5 V 9.5 H 0.5 Z M 2.5,2.5 V 0.5 H 9.5 V 7.5 H 7.5");
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X; public int Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MINMAXINFO
+    {
+        public POINT ptReserved;
+        public POINT ptMaxSize;
+        public POINT ptMaxPosition;
+        public POINT ptMinTrackSize;
+        public POINT ptMaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public int dwFlags;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
+
+    private readonly StateStore _stateStore = new();
+    private readonly SystemTelemetryService _telemetry = new();
+    private readonly MediaSessionService _mediaService = new();
+    private readonly AudioVolumeService _audioService = new();
+    private readonly WeatherService _weatherService = new();
+    private readonly CancellationTokenSource _cts = new();
+
+    private AppState _state;
+    private NotifyIcon? _trayIcon;
+    private IntPtr _trayIconHandle;
+    private HwndSource? _hwndSource;
+    private bool _exiting;
+    private bool _webViewReady;
+    private bool _maxButtonHovered;
+    private bool _suppressPlacementSave;
+
+    private int _currentMonitorIndex;
+    private bool _isFullscreen;
+    private bool _ecoManualOverride;
+    private bool _autoEcoTriggered;
+
+    private string _lastMediaJson = "";
+    private string _lastAudioJson = "";
+    private DateTimeOffset _lastWeatherFetch = DateTimeOffset.MinValue;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        _state = _stateStore.Load();
+        _state.AutoStart = AutoStartService.IsEnabled();
+        _isFullscreen = _state.IsFullscreen;
+        Topmost = _state.IsTopmost;
+
+        SetupTrayIcon();
+
+        SourceInitialized += OnSourceInitialized;
+        Loaded += OnLoaded;
+        StateChanged += OnWindowStateChanged;
+        SizeChanged += OnWindowSizeChanged;
+        LocationChanged += OnWindowLocationChanged;
+        PreviewKeyDown += OnPreviewKeyDown;
+        Closing += OnClosing;
+        Closed += OnClosed;
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        _hwndSource = HwndSource.FromHwnd(hwnd);
+        _hwndSource?.AddHook(WndProc);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        switch (msg)
+        {
+            case WmGetMinMaxInfo:
+            {
+                if (!_isFullscreen)
+                {
+                    IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+                    if (monitor != IntPtr.Zero)
+                    {
+                        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                        if (GetMonitorInfo(monitor, ref mi))
+                        {
+                            var mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+                            mmi.ptMaxPosition.X = Math.Abs(mi.rcWork.Left - mi.rcMonitor.Left);
+                            mmi.ptMaxPosition.Y = Math.Abs(mi.rcWork.Top - mi.rcMonitor.Top);
+                            mmi.ptMaxSize.X = Math.Abs(mi.rcWork.Right - mi.rcWork.Left);
+                            mmi.ptMaxSize.Y = Math.Abs(mi.rcWork.Bottom - mi.rcWork.Top);
+                            Marshal.StructureToPtr(mmi, lParam, true);
+                        }
+                    }
+                    handled = true;
+                }
+                break;
+            }
+
+            case WmNcHitTest:
+            {
+                if (!_isFullscreen && MaxRestoreButton.IsVisible)
+                {
+                    int x = (short)(lParam.ToInt64() & 0xFFFF);
+                    int y = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+                    try
+                    {
+                        Point tl = MaxRestoreButton.PointToScreen(new Point(0, 0));
+                        Point br = MaxRestoreButton.PointToScreen(new Point(MaxRestoreButton.ActualWidth, MaxRestoreButton.ActualHeight));
+                        bool inside = x >= tl.X && x <= br.X && y >= tl.Y && y <= br.Y;
+                        if (inside)
+                        {
+                            SetMaxButtonHover(true);
+                            handled = true;
+                            return new IntPtr(HtMaxButton);
+                        }
+                        SetMaxButtonHover(false);
+                    }
+                    catch
+                    {
+                        // Ignore during layout transitions.
+                    }
+                }
+                break;
+            }
+
+            case WmNcMouseLeave:
+                SetMaxButtonHover(false);
+                break;
+
+            case WmNcLButtonDown:
+                if (wParam.ToInt32() == HtMaxButton)
+                {
+                    handled = true;
+                }
+                break;
+
+            case WmNcLButtonUp:
+                if (wParam.ToInt32() == HtMaxButton)
+                {
+                    handled = true;
+                    SetMaxButtonHover(false);
+                    ToggleMaximizeRestore();
+                }
+                break;
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void SetMaxButtonHover(bool hover)
+    {
+        if (_maxButtonHovered == hover) return;
+        _maxButtonHovered = hover;
+        MaxRestoreButton.Background = hover
+            ? new SolidColorBrush(MediaColor.FromRgb(0x1B, 0x1E, 0x24))
+            : Brushes.Transparent;
+        MaxRestoreButton.Foreground = hover
+            ? new SolidColorBrush(MediaColor.FromRgb(0xEF, 0xEC, 0xE6))
+            : new SolidColorBrush(MediaColor.FromRgb(0x9C, 0xA1, 0xAB));
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        ApplyBezelTheme();
+        ApplyInitialMonitorPlacement();
+        UpdateBezelControls();
+        await InitializeWebViewAsync();
+        StartBackgroundLoops();
+    }
+
+    private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.F11)
+        {
+            e.Handled = true;
+            SetFullscreen(!_isFullscreen);
+        }
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        UpdateCaptionGlyph();
+        if (_suppressPlacementSave || _isFullscreen) return;
+
+        if (WindowState == WindowState.Maximized)
+        {
+            _state.WindowMaximized = true;
+            _stateStore.Save(_state);
+            PushWindowState();
+        }
+        else if (WindowState == WindowState.Normal)
+        {
+            _state.WindowMaximized = false;
+            _stateStore.Save(_state);
+            PushWindowState();
+        }
+    }
+
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_suppressPlacementSave || _isFullscreen || WindowState != WindowState.Normal) return;
+        if (ActualWidth >= 460 && ActualHeight >= 520)
+        {
+            _state.WindowWidth = Math.Round(ActualWidth);
+            _state.WindowHeight = Math.Round(ActualHeight);
+        }
+    }
+
+    private void OnWindowLocationChanged(object? sender, EventArgs e)
+    {
+        if (_suppressPlacementSave || _isFullscreen) return;
+        UpdateCurrentMonitorFromWindow(saveImmediately: false);
+    }
+
+    private void ApplyInitialMonitorPlacement()
+    {
+        var screens = Screen.AllScreens;
+        if (screens.Length == 0) return;
+
+        int targetIndex;
+        if (_state.MonitorIndex.HasValue && _state.MonitorIndex.Value >= 0 && _state.MonitorIndex.Value < screens.Length)
+        {
+            targetIndex = _state.MonitorIndex.Value;
+        }
+        else if (screens.Length >= 2)
+        {
+            targetIndex = Array.FindIndex(screens, s => !s.Primary);
+            if (targetIndex < 0) targetIndex = 0;
+        }
+        else
+        {
+            targetIndex = 0;
+        }
+
+        MoveToMonitor(targetIndex, saveState: false);
+    }
+
+    private void MoveToMonitor(int index, bool saveState = true)
+    {
+        var screens = Screen.AllScreens;
+        if (screens.Length == 0) return;
+
+        index = Math.Clamp(index, 0, screens.Length - 1);
+        _currentMonitorIndex = index;
+
+        var screen = screens[index];
+        var hwnd = new WindowInteropHelper(this).Handle;
+
+        _suppressPlacementSave = true;
+        try
+        {
+            if (_isFullscreen)
+            {
+                WindowState = WindowState.Normal;
+                if (hwnd != IntPtr.Zero)
+                {
+                    SetWindowPos(hwnd, IntPtr.Zero, screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height, SwpNoZOrder | SwpShowWindow);
+                }
+            }
+            else if (_state.WindowMaximized)
+            {
+                WindowState = WindowState.Normal;
+                if (hwnd != IntPtr.Zero)
+                {
+                    SetWindowPos(hwnd, IntPtr.Zero, screen.WorkingArea.X, screen.WorkingArea.Y, Math.Min(1200, screen.WorkingArea.Width), Math.Min(740, screen.WorkingArea.Height), SwpNoZOrder | SwpShowWindow);
+                }
+                WindowState = WindowState.Maximized;
+            }
+            else
+            {
+                WindowState = WindowState.Normal;
+                int w = (int)Math.Min(Math.Max(460, _state.WindowWidth), screen.WorkingArea.Width);
+                int h = (int)Math.Min(Math.Max(520, _state.WindowHeight), screen.WorkingArea.Height);
+                int x = screen.WorkingArea.X + (screen.WorkingArea.Width - w) / 2;
+                int y = screen.WorkingArea.Y + (screen.WorkingArea.Height - h) / 2;
+                if (hwnd != IntPtr.Zero)
+                {
+                    SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, SwpNoZOrder | SwpShowWindow);
+                }
+            }
+        }
+        finally
+        {
+            _suppressPlacementSave = false;
+        }
+
+        if (saveState)
+        {
+            _state.MonitorIndex = _currentMonitorIndex;
+            _stateStore.Save(_state);
+        }
+
+        UpdateCaptionGlyph();
+        UpdateMonitorButtons();
+        PushMonitors();
+        PushWindowState();
+    }
+
+    private void ToggleMaximizeRestore()
+    {
+        if (_isFullscreen)
+        {
+            SetFullscreen(false);
+            return;
+        }
+
+        if (WindowState == WindowState.Maximized)
+        {
+            _state.WindowMaximized = false;
+            WindowState = WindowState.Normal;
+
+            var screens = Screen.AllScreens;
+            if (screens.Length > 0)
+            {
+                var screen = screens[Math.Clamp(_currentMonitorIndex, 0, screens.Length - 1)];
+                var hwnd = new WindowInteropHelper(this).Handle;
+                int w = (int)Math.Min(Math.Max(460, _state.WindowWidth), screen.WorkingArea.Width - 40);
+                int h = (int)Math.Min(Math.Max(520, _state.WindowHeight), screen.WorkingArea.Height - 40);
+                int x = screen.WorkingArea.X + (screen.WorkingArea.Width - w) / 2;
+                int y = screen.WorkingArea.Y + (screen.WorkingArea.Height - h) / 2;
+                if (hwnd != IntPtr.Zero)
+                {
+                    SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, SwpNoZOrder | SwpShowWindow);
+                }
+            }
+        }
+        else
+        {
+            _state.WindowMaximized = true;
+            WindowState = WindowState.Maximized;
+        }
+
+        _stateStore.Save(_state);
+        UpdateCaptionGlyph();
+        PushWindowState();
+    }
+
+    private void SetFullscreen(bool fullscreen)
+    {
+        _isFullscreen = fullscreen;
+        _state.IsFullscreen = fullscreen;
+        _stateStore.Save(_state);
+        MoveToMonitor(_currentMonitorIndex, saveState: false);
+        UpdateBezelControls();
+    }
+
+    private void SetTopmost(bool topmost)
+    {
+        Topmost = topmost;
+        _state.IsTopmost = topmost;
+        _stateStore.Save(_state);
+        UpdateBezelControls();
+        PushWindowState();
+    }
+
+    private void SetEcoManual(bool manualEco)
+    {
+        _ecoManualOverride = manualEco;
+        UpdateBezelControls();
+        PushWindowState();
+    }
+
+    private Brush GetAccentBrush() => _state.AccentTheme switch
+    {
+        "red" => new SolidColorBrush(MediaColor.FromRgb(0xD7, 0x19, 0x21)),
+        "cyan" => new SolidColorBrush(MediaColor.FromRgb(0x22, 0xD3, 0xEE)),
+        "amber" => new SolidColorBrush(MediaColor.FromRgb(0xF5, 0x9E, 0x0B)),
+        _ => new SolidColorBrush(MediaColor.FromRgb(0xFF, 0x4F, 0x00))
+    };
+
+    private void ApplyBezelTheme()
+    {
+        BrandLed.Fill = GetAccentBrush();
+        UpdateBezelControls();
+        UpdateMonitorButtons();
+    }
+
+    private void UpdateCaptionGlyph()
+    {
+        MaxRestoreIcon.Data = WindowState == WindowState.Maximized && !_isFullscreen
+            ? RestoreGeo
+            : MaximizeGeo;
+    }
+
+    private void UpdateBezelControls()
+    {
+        var accent = GetAccentBrush();
+        var dimBorder = new SolidColorBrush(MediaColor.FromRgb(0x22, 0x25, 0x2C));
+        var dimText = new SolidColorBrush(MediaColor.FromRgb(0x8C, 0x91, 0x9B));
+
+        bool ecoActive = _ecoManualOverride || _autoEcoTriggered;
+        EcoLed.Fill = ecoActive
+            ? new SolidColorBrush(MediaColor.FromRgb(0xF5, 0xA5, 0x24))
+            : new SolidColorBrush(MediaColor.FromRgb(0x2F, 0xD6, 0x7B));
+        EcoText.Text = ecoActive
+            ? (_autoEcoTriggered ? "ECO 3Hz · AUTO" : "ECO 3Hz")
+            : "LIVE 1Hz";
+        EcoButton.BorderBrush = ecoActive
+            ? new SolidColorBrush(MediaColor.FromRgb(0x9E, 0x67, 0x14))
+            : dimBorder;
+        EcoButton.Foreground = ecoActive
+            ? new SolidColorBrush(MediaColor.FromRgb(0xF5, 0xA5, 0x24))
+            : dimText;
+
+        PinButton.BorderBrush = Topmost ? accent : dimBorder;
+        PinButton.Foreground = Topmost ? accent : dimText;
+
+        FullscreenButton.BorderBrush = _isFullscreen ? accent : dimBorder;
+        FullscreenButton.Foreground = _isFullscreen ? accent : dimText;
+    }
+
+    private void UpdateMonitorButtons()
+    {
+        MonitorButtonsPanel.Children.Clear();
+        var screens = Screen.AllScreens;
+        if (screens.Length == 0) return;
+
+        var accent = GetAccentBrush();
+        var dimBorder = new SolidColorBrush(MediaColor.FromRgb(0x22, 0x25, 0x2C));
+        var dimText = new SolidColorBrush(MediaColor.FromRgb(0x8C, 0x91, 0x9B));
+        var style = (Style)FindResource("BezelButtonStyle");
+
+        for (int i = 0; i < screens.Length; i++)
+        {
+            int idx = i;
+            var s = screens[i];
+            bool active = idx == _currentMonitorIndex;
+            var btn = new System.Windows.Controls.Button
+            {
+                Content = $"M{i + 1}",
+                Style = style,
+                Margin = new Thickness(0, 0, 3, 0),
+                BorderBrush = active ? accent : dimBorder,
+                Foreground = active ? accent : dimText,
+                ToolTip = $"Monitor {i + 1}: {s.Bounds.Width}x{s.Bounds.Height}{(s.Primary ? " (Primary)" : "")}"
+            };
+            btn.Click += (_, _) => MoveToMonitor(idx);
+            MonitorButtonsPanel.Children.Add(btn);
+        }
+    }
+
+    private void UpdateAlertBadge(AlertSnapshot alerts)
+    {
+        bool active = alerts.GpuThermalAlert || alerts.RamHighAlert;
+        if (active && alerts.ActiveMessages.Count > 0)
+        {
+            AlertText.Text = alerts.ActiveMessages[0].ToUpperInvariant();
+            AlertBadge.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            AlertBadge.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    // Bezel Click Handlers
+    private void EcoButton_Click(object sender, RoutedEventArgs e) => SetEcoManual(!_ecoManualOverride);
+    private void PinButton_Click(object sender, RoutedEventArgs e) => SetTopmost(!Topmost);
+    private void FullscreenButton_Click(object sender, RoutedEventArgs e) => SetFullscreen(!_isFullscreen);
+    private void SettingsButton_Click(object sender, RoutedEventArgs e) => PostMessage("ui:toggleSettings", new { });
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MaxRestoreButton_Click(object sender, RoutedEventArgs e) => ToggleMaximizeRestore();
+    private void CloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_state.HideToTrayOnClose)
+        {
+            Hide();
+        }
+        else
+        {
+            _exiting = true;
+            System.Windows.Application.Current.Shutdown();
+        }
+    }
+
+    private async Task InitializeWebViewAsync()
+    {
+        try
+        {
+            string userDataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AuxBay",
+                "WebView2");
+            Directory.CreateDirectory(userDataDir);
+
+            Browser.DefaultBackgroundColor = Color.FromArgb(0x0D, 0x0E, 0x10);
+            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataDir);
+            await Browser.EnsureCoreWebView2Async(env);
+
+            var core = Browser.CoreWebView2;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.Settings.AreDevToolsEnabled = Environment.GetCommandLineArgs().Contains("--dev");
+
+            core.WebMessageReceived += OnWebMessageReceived;
+
+            bool devMode = Environment.GetCommandLineArgs().Contains("--dev");
+            if (devMode)
+            {
+                core.Navigate("http://localhost:5173");
+            }
+            else
+            {
+                string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+                if (Directory.Exists(wwwroot))
+                {
+                    core.SetVirtualHostNameToFolderMapping(
+                        "app.auxbay.local",
+                        wwwroot,
+                        CoreWebView2HostResourceAccessKind.Allow);
+                    core.Navigate("https://app.auxbay.local/index.html");
+                }
+                else
+                {
+                    core.NavigateToString(
+                        "<html><body style='background:#0D0E10;color:#EFECE6;font-family:Segoe UI,sans-serif;padding:40px;'>" +
+                        "<h2>AuxBay MK-II UI bundle not found</h2>" +
+                        "<p>Run <code>scripts\\build.ps1</code> to build and copy the UI into <code>wwwroot</code>.</p>" +
+                        "</body></html>");
+                }
+            }
+
+            _webViewReady = true;
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                $"Failed to initialize WebView2 runtime.\n\n{ex.Message}",
+                "AuxBay MK-II",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private void StartBackgroundLoops()
+    {
+        _ = Task.Run(() => TelemetryLoopAsync(_cts.Token));
+        _ = Task.Run(() => MediaAndAudioLoopAsync(_cts.Token));
+        _ = Task.Run(() => RefreshWeatherAsync(force: true));
+    }
+
+    private async Task TelemetryLoopAsync(CancellationToken ct)
+    {
+        await Task.Delay(250, ct);
+
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                bool autoEco = _state.AutoEcoMode && FullscreenGameDetector.IsFullscreenGameActive();
+                if (autoEco != _autoEcoTriggered)
+                {
+                    _autoEcoTriggered = autoEco;
+                    Dispatcher.BeginInvoke(UpdateBezelControls);
+                    PushWindowState();
+                }
+
+                bool ecoActive = _ecoManualOverride || _autoEcoTriggered;
+                var snapshot = _telemetry.Sample(
+                    ecoActive,
+                    _autoEcoTriggered,
+                    _state.GpuTempAlertC,
+                    _state.RamUsageAlertPct);
+
+                Dispatcher.BeginInvoke(() => UpdateAlertBadge(snapshot.Alerts));
+                PostMessage("telemetry", snapshot);
+
+                if ((DateTimeOffset.UtcNow - _lastWeatherFetch) >= TimeSpan.FromMinutes(20))
+                {
+                    _ = Task.Run(() => RefreshWeatherAsync(force: false), ct);
+                }
+
+                int delayMs = ecoActive ? 3000 : 1000;
+                await Task.Delay(delayMs, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                await Task.Delay(1500, ct);
+            }
+        }
+    }
+
+    private async Task MediaAndAudioLoopAsync(CancellationToken ct)
+    {
+        await Task.Delay(400, ct);
+
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var media = await _mediaService.GetSnapshotAsync();
+                string mediaJson = JsonSerializer.Serialize(media, JsonOptions);
+                if (mediaJson != _lastMediaJson)
+                {
+                    _lastMediaJson = mediaJson;
+                    PostMessage("media", media);
+                }
+
+                var audio = _audioService.GetSnapshot();
+                string audioJson = JsonSerializer.Serialize(audio, JsonOptions);
+                if (audioJson != _lastAudioJson)
+                {
+                    _lastAudioJson = audioJson;
+                    PostMessage("audio", audio);
+                }
+
+                bool ecoActive = _ecoManualOverride || _autoEcoTriggered;
+                await Task.Delay(ecoActive ? 2500 : 1000, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                await Task.Delay(2000, ct);
+            }
+        }
+    }
+
+    private async Task RefreshWeatherAsync(bool force)
+    {
+        _lastWeatherFetch = DateTimeOffset.UtcNow;
+        var snapshot = await _weatherService.GetWeatherAsync(
+            _state.WeatherCity,
+            _state.WeatherLat,
+            _state.WeatherLon,
+            forceRefresh: force);
+        PostMessage("weather", snapshot);
+    }
+
+    private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            string raw = e.WebMessageAsJson;
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("type", out var typeEl))
+                return;
+
+            string type = typeEl.GetString() ?? "";
+            JsonElement payload = root.TryGetProperty("payload", out var pEl) ? pEl : default;
+
+            switch (type)
+            {
+                case "ready":
+                    PushInitBundle();
+                    break;
+
+                case "state:save":
+                    if (payload.ValueKind == JsonValueKind.Object)
+                    {
+                        var updated = JsonSerializer.Deserialize<AppState>(payload.GetRawText(), JsonOptions);
+                        if (updated is not null)
+                        {
+                            bool cityChanged = updated.WeatherCity != _state.WeatherCity
+                                || Math.Abs(updated.WeatherLat - _state.WeatherLat) > 0.001
+                                || Math.Abs(updated.WeatherLon - _state.WeatherLon) > 0.001;
+                            bool accentChanged = updated.AccentTheme != _state.AccentTheme;
+
+                            updated.MonitorIndex = _currentMonitorIndex;
+                            updated.IsFullscreen = _isFullscreen;
+                            updated.IsTopmost = Topmost;
+                            updated.WindowMaximized = _state.WindowMaximized;
+                            updated.WindowWidth = _state.WindowWidth;
+                            updated.WindowHeight = _state.WindowHeight;
+                            _state = updated;
+                            _stateStore.Save(_state);
+
+                            if (accentChanged)
+                            {
+                                ApplyBezelTheme();
+                            }
+                            if (cityChanged)
+                            {
+                                _ = Task.Run(() => RefreshWeatherAsync(force: true));
+                            }
+                        }
+                    }
+                    break;
+
+                case "window:moveMonitor":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("index", out var idxEl))
+                    {
+                        MoveToMonitor(idxEl.GetInt32());
+                    }
+                    break;
+
+                case "window:toggleFullscreen":
+                    SetFullscreen(!_isFullscreen);
+                    break;
+
+                case "window:setFullscreen":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("value", out var fsEl))
+                    {
+                        SetFullscreen(fsEl.GetBoolean());
+                    }
+                    break;
+
+                case "window:toggleTopmost":
+                    SetTopmost(!Topmost);
+                    break;
+
+                case "window:toggleMaximize":
+                    ToggleMaximizeRestore();
+                    break;
+
+                case "window:minimize":
+                    WindowState = WindowState.Minimized;
+                    break;
+
+                case "window:hideToTray":
+                    Hide();
+                    break;
+
+                case "eco:setManual":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("value", out var ecoEl))
+                    {
+                        SetEcoManual(ecoEl.GetBoolean());
+                    }
+                    break;
+
+                case "media:command":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("command", out var cmdEl))
+                    {
+                        await _mediaService.ExecuteCommandAsync(cmdEl.GetString() ?? "");
+                        await Task.Delay(120);
+                        var media = await _mediaService.GetSnapshotAsync();
+                        _lastMediaJson = JsonSerializer.Serialize(media, JsonOptions);
+                        PostMessage("media", media);
+                    }
+                    break;
+
+                case "audio:setVolume":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("volume", out var volEl))
+                    {
+                        var audio = _audioService.SetVolumePercent(volEl.GetInt32());
+                        _lastAudioJson = JsonSerializer.Serialize(audio, JsonOptions);
+                        PostMessage("audio", audio);
+                    }
+                    break;
+
+                case "audio:toggleMute":
+                {
+                    var audio = _audioService.ToggleMute();
+                    _lastAudioJson = JsonSerializer.Serialize(audio, JsonOptions);
+                    PostMessage("audio", audio);
+                    break;
+                }
+
+                case "launcher:open":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("target", out var tgtEl))
+                    {
+                        LaunchTarget(tgtEl.GetString() ?? "");
+                    }
+                    break;
+
+                case "weather:refresh":
+                    _ = Task.Run(() => RefreshWeatherAsync(force: true));
+                    break;
+
+                case "weather:searchCity":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("query", out var qEl))
+                    {
+                        string query = qEl.GetString() ?? "";
+                        var results = await _weatherService.SearchCitiesAsync(query);
+                        PostMessage("weather:searchResults", results);
+                    }
+                    break;
+
+                case "autostart:set":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("enabled", out var asEl))
+                    {
+                        bool enabled = asEl.GetBoolean();
+                        AutoStartService.SetEnabled(enabled);
+                        _state.AutoStart = AutoStartService.IsEnabled();
+                        _stateStore.Save(_state);
+                        PostMessage("state", _state);
+                    }
+                    break;
+            }
+        }
+        catch
+        {
+            // Ignore malformed bridge messages.
+        }
+    }
+
+    private void UpdateCurrentMonitorFromWindow(bool saveImmediately = true)
+    {
+        var screens = Screen.AllScreens;
+        if (screens.Length == 0) return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        var active = Screen.FromHandle(hwnd);
+        int idx = Array.FindIndex(screens, s => s.DeviceName == active.DeviceName);
+        if (idx >= 0 && idx != _currentMonitorIndex)
+        {
+            _currentMonitorIndex = idx;
+            _state.MonitorIndex = idx;
+            if (saveImmediately)
+            {
+                _stateStore.Save(_state);
+            }
+            UpdateMonitorButtons();
+            PushMonitors();
+            PushWindowState();
+        }
+    }
+
+    private void LaunchTarget(string target)
+    {
+        if (string.IsNullOrWhiteSpace(target)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(target.Trim())
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            PostMessage("toast", new { kind = "error", message = $"Could not open '{target}': {ex.Message}" });
+        }
+    }
+
+    private void PushInitBundle()
+    {
+        PostMessage("state", _state);
+        PushMonitors();
+        PushWindowState();
+
+        var snap = _telemetry.Sample(
+            _ecoManualOverride || _autoEcoTriggered,
+            _autoEcoTriggered,
+            _state.GpuTempAlertC,
+            _state.RamUsageAlertPct);
+        PostMessage("telemetry", snap);
+
+        var audio = _audioService.GetSnapshot();
+        _lastAudioJson = JsonSerializer.Serialize(audio, JsonOptions);
+        PostMessage("audio", audio);
+
+        _ = Task.Run(async () =>
+        {
+            var media = await _mediaService.GetSnapshotAsync();
+            _lastMediaJson = JsonSerializer.Serialize(media, JsonOptions);
+            PostMessage("media", media);
+        });
+
+        _ = Task.Run(() => RefreshWeatherAsync(force: false));
+    }
+
+    private void PushMonitors()
+    {
+        var screens = Screen.AllScreens;
+        var list = screens.Select((s, i) => new MonitorInfo
+        {
+            Index = i,
+            DeviceName = s.DeviceName,
+            Label = $"M{i + 1}",
+            Width = s.Bounds.Width,
+            Height = s.Bounds.Height,
+            IsPrimary = s.Primary,
+            IsCurrent = i == _currentMonitorIndex,
+            IsPortrait = s.Bounds.Height > s.Bounds.Width
+        }).ToList();
+
+        PostMessage("monitors", list);
+    }
+
+    private void PushWindowState()
+    {
+        var ws = new WindowStateSnapshot
+        {
+            IsFullscreen = _isFullscreen,
+            IsTopmost = Topmost,
+            CurrentMonitorIndex = _currentMonitorIndex,
+            EcoManualOverride = _ecoManualOverride,
+            AutoEcoTriggered = _autoEcoTriggered,
+            EcoModeActive = _ecoManualOverride || _autoEcoTriggered
+        };
+        PostMessage("windowState", ws);
+    }
+
+    private void PostMessage(string type, object payload)
+    {
+        if (!_webViewReady) return;
+
+        string json = JsonSerializer.Serialize(new { type, payload }, JsonOptions);
+        if (Dispatcher.CheckAccess())
+        {
+            try
+            {
+                Browser.CoreWebView2?.PostWebMessageAsJson(json);
+            }
+            catch
+            {
+                // WebView2 may be disposing.
+            }
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                try
+                {
+                    if (!_exiting)
+                    {
+                        Browser.CoreWebView2?.PostWebMessageAsJson(json);
+                    }
+                }
+                catch
+                {
+                    // WebView2 may be disposing.
+                }
+            });
+        }
+    }
+
+    private void SetupTrayIcon()
+    {
+        var icon = CreateTrayIcon();
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Show / Hide", null, (_, _) => Dispatcher.Invoke(ToggleVisibility));
+        menu.Items.Add("Next Monitor", null, (_, _) => Dispatcher.Invoke(() =>
+        {
+            int count = Screen.AllScreens.Length;
+            if (count > 1)
+            {
+                MoveToMonitor((_currentMonitorIndex + 1) % count);
+            }
+        }));
+        menu.Items.Add("Toggle Eco Mode", null, (_, _) => Dispatcher.Invoke(() => SetEcoManual(!_ecoManualOverride)));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Exit AuxBay", null, (_, _) => Dispatcher.Invoke(() =>
+        {
+            _exiting = true;
+            System.Windows.Application.Current.Shutdown();
+        }));
+
+        _trayIcon = new NotifyIcon
+        {
+            Icon = icon,
+            Text = "AuxBay MK-II",
+            Visible = true,
+            ContextMenuStrip = menu
+        };
+        _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
+    }
+
+    private Icon CreateTrayIcon()
+    {
+        using var bmp = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.FromArgb(13, 14, 16));
+
+            using var borderPen = new System.Drawing.Pen(Color.FromArgb(255, 79, 0), 2f);
+            g.DrawRectangle(borderPen, 2, 2, 27, 27);
+
+            using var pulsePen = new System.Drawing.Pen(Color.FromArgb(239, 236, 230), 2.5f)
+            {
+                LineJoin = LineJoin.Round,
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round
+            };
+            var pts = new[]
+            {
+                new PointF(5, 17),
+                new PointF(11, 17),
+                new PointF(14, 9),
+                new PointF(18, 23),
+                new PointF(21, 17),
+                new PointF(27, 17)
+            };
+            g.DrawLines(pulsePen, pts);
+        }
+
+        _trayIconHandle = bmp.GetHicon();
+        return System.Drawing.Icon.FromHandle(_trayIconHandle);
+    }
+
+    private void ToggleVisibility()
+    {
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
+            Hide();
+        }
+        else
+        {
+            RestoreFromTray();
+        }
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = _state.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
+        }
+        Activate();
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (!_exiting && _state.HideToTrayOnClose)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        _hwndSource?.RemoveHook(WndProc);
+        _cts.Cancel();
+        _telemetry.Dispose();
+        if (_trayIcon is not null)
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+        }
+        if (_trayIconHandle != IntPtr.Zero)
+        {
+            DestroyIcon(_trayIconHandle);
+            _trayIconHandle = IntPtr.Zero;
+        }
+        _cts.Dispose();
+    }
+}

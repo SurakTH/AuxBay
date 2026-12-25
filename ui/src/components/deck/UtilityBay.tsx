@@ -1,0 +1,664 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AppWindow,
+  Check,
+  FileText,
+  Folder,
+  Globe,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Settings,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  AppState,
+  LauncherItem,
+  TelemetrySnapshot,
+  UtilityTab,
+} from '../../types/dashboard';
+import { sendToHost } from '../../bridge/hostBridge';
+import { LedBarMeter } from '../hardware/LedBarMeter';
+import { Oscilloscope } from '../hardware/Oscilloscope';
+
+interface UtilityBayProps {
+  state: AppState;
+  telemetry: TelemetrySnapshot | null;
+  dlHistory: number[];
+  ulHistory: number[];
+  onUpdateState: (updater: (prev: AppState) => AppState) => void;
+}
+
+const MODES: { id: UtilityTab; code: string; label: string }[] = [
+  { id: 'notes', code: '01', label: 'TASKS & NOTES' },
+  { id: 'timer', code: '02', label: 'FOCUS TIMER' },
+  { id: 'launcher', code: '03', label: 'QUICK LAUNCH' },
+  { id: 'processes', code: '04', label: 'PROCESSES' },
+  { id: 'netdisk', code: '05', label: 'NET & STORAGE' },
+];
+
+type TimerMode = 'focus' | 'short' | 'long';
+
+function formatRate(bytesPerSec: number): string {
+  if (bytesPerSec >= 1024 * 1024) return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+  if (bytesPerSec >= 1024) return `${(bytesPerSec / 1024).toFixed(0)} KB/s`;
+  return `${Math.round(bytesPerSec)} B/s`;
+}
+
+function playGentleChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(659.25, ctx.currentTime + 0.18);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.55);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.6);
+  } catch {
+    // Ignore audio context errors.
+  }
+}
+
+function renderLauncherIcon(icon: string) {
+  switch (icon) {
+    case 'globe':
+      return <Globe size={16} />;
+    case 'folder':
+      return <Folder size={16} />;
+    case 'activity':
+      return <Activity size={16} />;
+    case 'file':
+      return <FileText size={16} />;
+    case 'settings':
+      return <Settings size={16} />;
+    case 'terminal':
+      return <Terminal size={16} />;
+    default:
+      return <AppWindow size={16} />;
+  }
+}
+
+export const UtilityBay: React.FC<UtilityBayProps> = ({
+  state,
+  telemetry,
+  dlHistory,
+  ulHistory,
+  onUpdateState,
+}) => {
+  const activeTab = state.activeUtilityTab || 'notes';
+
+  // Tasks state
+  const [todoDraft, setTodoDraft] = useState('');
+
+  // Launcher add form state
+  const [addingKey, setAddingKey] = useState(false);
+  const [keyLabel, setKeyLabel] = useState('');
+  const [keyTarget, setKeyTarget] = useState('');
+
+  // Processes sort state
+  const [procSort, setProcSort] = useState<'cpu' | 'ram'>('cpu');
+
+  // Focus Timer state
+  const [timerMode, setTimerMode] = useState<TimerMode>('focus');
+  const [timerRunning, setTimerRunning] = useState(false);
+
+  const getTimerTotal = (m: TimerMode) => {
+    if (m === 'focus') return Math.max(1, state.pomodoro.focusMinutes) * 60;
+    if (m === 'short') return Math.max(1, state.pomodoro.shortBreakMinutes) * 60;
+    return Math.max(1, state.pomodoro.longBreakMinutes) * 60;
+  };
+  const [secondsLeft, setSecondsLeft] = useState(() => getTimerTotal('focus'));
+
+  useEffect(() => {
+    if (!timerRunning) {
+      setSecondsLeft(getTimerTotal(timerMode));
+    }
+  }, [
+    state.pomodoro.focusMinutes,
+    state.pomodoro.shortBreakMinutes,
+    state.pomodoro.longBreakMinutes,
+    timerMode,
+  ]);
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          if (state.pomodoro.soundEnabled) playGentleChime();
+          if (timerMode === 'focus') {
+            onUpdateState((p) => ({
+              ...p,
+              pomodoro: { ...p.pomodoro, completedSessions: p.pomodoro.completedSessions + 1 },
+            }));
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning, timerMode, state.pomodoro, onUpdateState]);
+
+  // Keyboard shortcuts 1-5 to switch Utility Bay mode
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const idx = ['1', '2', '3', '4', '5'].indexOf(e.key);
+      if (idx >= 0) {
+        const nextTab = MODES[idx].id;
+        onUpdateState((prev) => ({ ...prev, activeUtilityTab: nextTab }));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onUpdateState]);
+
+  const sortedProcs = useMemo(() => {
+    const copy = [...(telemetry?.processes ?? [])];
+    copy.sort((a, b) =>
+      procSort === 'cpu'
+        ? b.cpuPercent - a.cpuPercent || b.memoryMb - a.memoryMb
+        : b.memoryMb - a.memoryMb || b.cpuPercent - a.cpuPercent,
+    );
+    return copy.slice(0, 8);
+  }, [telemetry?.processes, procSort]);
+
+  const addTodo = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = todoDraft.trim();
+    if (!text) return;
+    onUpdateState((prev) => ({
+      ...prev,
+      todos: [{ id: `todo-${Date.now()}`, text, done: false }, ...prev.todos],
+    }));
+    setTodoDraft('');
+  };
+
+  const addLauncher = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!keyLabel.trim() || !keyTarget.trim()) return;
+    const lower = keyTarget.toLowerCase();
+    const icon = lower.startsWith('http')
+      ? 'globe'
+      : lower.includes('wt') || lower.includes('cmd') || lower.includes('powershell')
+        ? 'terminal'
+        : lower.endsWith('.exe')
+          ? 'app'
+          : 'folder';
+    const nextItem: LauncherItem = {
+      id: `lnk-${Date.now()}`,
+      label: keyLabel.trim(),
+      target: keyTarget.trim(),
+      icon,
+    };
+    onUpdateState((prev) => ({ ...prev, launcherItems: [...prev.launcherItems, nextItem] }));
+    setKeyLabel('');
+    setKeyTarget('');
+    setAddingKey(false);
+  };
+
+  const timerTotal = getTimerTotal(timerMode);
+  const timerPct = timerTotal > 0 ? (secondsLeft / timerTotal) * 100 : 0;
+  const timerMin = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const timerSec = String(secondsLeft % 60).padStart(2, '0');
+
+  const maxNet = Math.max(512 * 1024, ...dlHistory, ...ulHistory);
+  const primaryDrive = telemetry?.disk.drives[0];
+
+  return (
+    <section className="utility-bay">
+      {/* Left Hardware Mode Rail */}
+      <aside className="utility-rail">
+        <div className="mode-buttons">
+          {MODES.map((m) => {
+            const active = activeTab === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                className={`mode-key${active ? ' active' : ''}`}
+                onClick={() => onUpdateState((prev) => ({ ...prev, activeUtilityTab: m.id }))}
+              >
+                <span className="mode-key-left">
+                  <span className="mode-idx">{m.code}</span>
+                  <span>{m.label}</span>
+                </span>
+                <span className={`led-pip${active ? ' on' : ''}`} />
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="micro-strip">
+          <div className="micro-row">
+            <span style={{ color: 'var(--ink-silk)' }}>NET ↓</span>
+            <span style={{ color: 'var(--accent)' }}>
+              {formatRate(telemetry?.network.downloadBytesPerSec ?? 0)}
+            </span>
+          </div>
+          <div className="micro-row">
+            <span style={{ color: 'var(--ink-silk)' }}>NET ↑</span>
+            <span>{formatRate(telemetry?.network.uploadBytesPerSec ?? 0)}</span>
+          </div>
+          {primaryDrive && (
+            <div className="micro-row">
+              <span style={{ color: 'var(--ink-silk)' }}>{primaryDrive.name}</span>
+              <span>{Math.round(primaryDrive.usedPercent)}% FULL</span>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Right Active Workspace */}
+      <div className="utility-stage">
+        {activeTab === 'notes' && (
+          <div className="notes-split">
+            <div className="panel-col">
+              <div className="module-head" style={{ marginBottom: 2 }}>
+                <div className="silkscreen">
+                  <span className="led-pip on" />
+                  <span>01A //</span>
+                  <strong>TASKS ({state.todos.filter((t) => !t.done).length} OPEN)</strong>
+                </div>
+                {state.todos.some((t) => t.done) && (
+                  <button
+                    type="button"
+                    className="bezel-chip"
+                    style={{ height: 22 }}
+                    onClick={() =>
+                      onUpdateState((prev) => ({ ...prev, todos: prev.todos.filter((t) => !t.done) }))
+                    }
+                  >
+                    CLEAR DONE
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={addTodo} style={{ display: 'flex', gap: 6 }}>
+                <input
+                  className="hw-input"
+                  style={{ flex: 1 }}
+                  placeholder="Add a task and press Enter..."
+                  value={todoDraft}
+                  onChange={(e) => setTodoDraft(e.target.value)}
+                />
+                <button type="submit" className="keycap" style={{ height: 32 }}>
+                  <Plus size={14} />
+                  <span>ADD</span>
+                </button>
+              </form>
+
+              <div className="todo-scroll">
+                {state.todos.length === 0 ? (
+                  <span className="silkscreen" style={{ paddingTop: 10 }}>
+                    QUEUE EMPTY
+                  </span>
+                ) : (
+                  state.todos.map((item) => (
+                    <div key={item.id} className="todo-row">
+                      <button
+                        type="button"
+                        className={`todo-check${item.done ? ' done' : ''}`}
+                        onClick={() =>
+                          onUpdateState((prev) => ({
+                            ...prev,
+                            todos: prev.todos.map((t) =>
+                              t.id === item.id ? { ...t, done: !t.done } : t,
+                            ),
+                          }))
+                        }
+                      >
+                        {item.done && <Check size={11} />}
+                      </button>
+                      <span
+                        className={`todo-label${item.done ? ' done' : ''}`}
+                        onClick={() =>
+                          onUpdateState((prev) => ({
+                            ...prev,
+                            todos: prev.todos.map((t) =>
+                              t.id === item.id ? { ...t, done: !t.done } : t,
+                            ),
+                          }))
+                        }
+                      >
+                        {item.text}
+                      </span>
+                      <button
+                        type="button"
+                        className="macro-del"
+                        style={{ position: 'static' }}
+                        onClick={() =>
+                          onUpdateState((prev) => ({
+                            ...prev,
+                            todos: prev.todos.filter((t) => t.id !== item.id),
+                          }))
+                        }
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="panel-col">
+              <div className="module-head" style={{ marginBottom: 2 }}>
+                <div className="silkscreen">
+                  <span>01B //</span>
+                  <strong>SCRATCHPAD (AUTO-SAVED)</strong>
+                </div>
+                <span className="silkscreen" style={{ fontSize: 9 }}>
+                  {state.notesText.length} CHARS
+                </span>
+              </div>
+              <textarea
+                className="hw-textarea"
+                placeholder="Type notes here (supports Thai & English)..."
+                value={state.notesText}
+                onChange={(e) => onUpdateState((prev) => ({ ...prev, notesText: e.target.value }))}
+              />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'timer' && (
+          <div className="timer-layout">
+            <div className="oled-well timer-display" style={{ justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="silkscreen">
+                  <span className={`led-pip${timerRunning ? ' on' : ''}`} />
+                  {timerMode.toUpperCase()} SESSION
+                </span>
+                <span className="silkscreen">COMPLETED {state.pomodoro.completedSessions}</span>
+              </div>
+              <div className="timer-digits">
+                {timerMin}:{timerSec}
+              </div>
+              <LedBarMeter value={timerPct} segments={40} height={12} mode="accent" />
+            </div>
+
+            <div className="oled-well" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 14, padding: '18px 20px' }}>
+              <span className="silkscreen">MODE SELECT</span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                {(['focus', 'short', 'long'] as TimerMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`keycap${timerMode === m ? ' active' : ''}`}
+                    style={{ height: 38 }}
+                    onClick={() => {
+                      setTimerRunning(false);
+                      setTimerMode(m);
+                      setSecondsLeft(getTimerTotal(m));
+                    }}
+                  >
+                    {m.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+
+              <span className="silkscreen" style={{ marginTop: 4 }}>TRANSPORT</span>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: 8 }}>
+                <button
+                  type="button"
+                  className={`keycap${timerRunning ? ' active' : ''}`}
+                  style={{ height: 48, fontSize: 13 }}
+                  onClick={() => {
+                    if (secondsLeft === 0) setSecondsLeft(getTimerTotal(timerMode));
+                    setTimerRunning((r) => !r);
+                  }}
+                >
+                  <span className={`led-pip${timerRunning ? ' on' : ''}`} />
+                  {timerRunning ? <Pause size={15} /> : <Play size={15} />}
+                  <span>{timerRunning ? 'PAUSE' : 'START'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="keycap"
+                  style={{ height: 48 }}
+                  onClick={() => {
+                    setTimerRunning(false);
+                    setSecondsLeft(getTimerTotal(timerMode));
+                  }}
+                >
+                  <RotateCcw size={15} />
+                  <span>RESET</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'launcher' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
+            <div className="module-head" style={{ marginBottom: 0 }}>
+              <div className="silkscreen">
+                <span className="led-pip on" />
+                <span>03 //</span>
+                <strong>MACRO KEYPAD ({state.launcherItems.length} KEYS)</strong>
+              </div>
+              <button
+                type="button"
+                className="keycap"
+                style={{ height: 26, fontSize: 10 }}
+                onClick={() => setAddingKey((v) => !v)}
+              >
+                {addingKey ? <X size={12} /> : <Plus size={12} />}
+                <span>{addingKey ? 'CANCEL' : 'ADD KEY'}</span>
+              </button>
+            </div>
+
+            {addingKey && (
+              <form
+                onSubmit={addLauncher}
+                style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr auto', gap: 8 }}
+              >
+                <input
+                  className="hw-input"
+                  placeholder="Label (e.g. Steam)"
+                  value={keyLabel}
+                  onChange={(e) => setKeyLabel(e.target.value)}
+                />
+                <input
+                  className="hw-input"
+                  placeholder="Path, URL, or URI (e.g. steam://)"
+                  value={keyTarget}
+                  onChange={(e) => setKeyTarget(e.target.value)}
+                />
+                <button type="submit" className="keycap active" style={{ height: 32 }}>
+                  SAVE KEY
+                </button>
+              </form>
+            )}
+
+            <div className="macro-grid">
+              {state.launcherItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="macro-key"
+                  title={item.target}
+                  onClick={() => sendToHost('launcher:open', { target: item.target })}
+                >
+                  <button
+                    type="button"
+                    className="macro-del"
+                    aria-label={`Remove ${item.label}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onUpdateState((prev) => ({
+                        ...prev,
+                        launcherItems: prev.launcherItems.filter((i) => i.id !== item.id),
+                      }));
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                  <div style={{ color: 'var(--accent)' }}>{renderLauncherIcon(item.icon)}</div>
+                  <div>
+                    <div className="macro-key-label">{item.label}</div>
+                    <div className="macro-key-target">{item.target}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'processes' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0 }}>
+            <div className="module-head" style={{ marginBottom: 0 }}>
+              <div className="silkscreen">
+                <span className="led-pip on" />
+                <span>04 //</span>
+                <strong>PROCESS LEDGER</strong>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className={`keycap${procSort === 'cpu' ? ' active' : ''}`}
+                  style={{ height: 24, fontSize: 10 }}
+                  onClick={() => setProcSort('cpu')}
+                >
+                  SORT CPU
+                </button>
+                <button
+                  type="button"
+                  className={`keycap${procSort === 'ram' ? ' active' : ''}`}
+                  style={{ height: 24, fontSize: 10 }}
+                  onClick={() => setProcSort('ram')}
+                >
+                  SORT RAM
+                </button>
+              </div>
+            </div>
+
+            <div className="proc-ledger-row header">
+              <span>PID</span>
+              <span>IMAGE</span>
+              <span style={{ textAlign: 'right' }}>CPU %</span>
+              <span style={{ textAlign: 'right' }}>MEM</span>
+              <span>LOAD</span>
+            </div>
+
+            <div className="proc-ledger">
+              {sortedProcs.map((proc) => {
+                const maxVal = procSort === 'cpu'
+                  ? Math.max(10, ...sortedProcs.map((p) => p.cpuPercent))
+                  : Math.max(512, ...sortedProcs.map((p) => p.memoryMb));
+                const meterPct = procSort === 'cpu' ? (proc.cpuPercent / maxVal) * 100 : (proc.memoryMb / maxVal) * 100;
+                return (
+                  <div key={proc.pid} className="proc-ledger-row">
+                    <span style={{ color: 'var(--ink-silk)' }}>{proc.pid}</span>
+                    <span style={{ color: 'var(--ink-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {proc.name}
+                    </span>
+                    <span style={{ textAlign: 'right', color: procSort === 'cpu' ? 'var(--accent)' : 'var(--ink-secondary)' }}>
+                      {proc.cpuPercent.toFixed(1)}%
+                    </span>
+                    <span style={{ textAlign: 'right', color: procSort === 'ram' ? 'var(--led-ok)' : 'var(--ink-secondary)' }}>
+                      {proc.memoryMb >= 1024 ? `${(proc.memoryMb / 1024).toFixed(1)}G` : `${Math.round(proc.memoryMb)}M`}
+                    </span>
+                    <LedBarMeter value={meterPct} segments={16} height={6} mode={procSort === 'cpu' ? 'accent' : 'graded'} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'netdisk' && (
+          <div className="netdisk-grid">
+            <div className="oled-well" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="silkscreen">
+                  <span className="led-pip on" />
+                  {telemetry?.network.adapterName || 'NETWORK'}
+                </span>
+                <span className="silkscreen">
+                  LINK {telemetry?.network.linkSpeedMbps ? `${telemetry.network.linkSpeedMbps} MBPS` : '--'}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', gap: 20 }}>
+                <div>
+                  <div className="telem-stat-k">DOWNLOAD</div>
+                  <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--accent)' }}>
+                    {formatRate(telemetry?.network.downloadBytesPerSec ?? 0)}
+                  </div>
+                </div>
+                <div>
+                  <div className="telem-stat-k">UPLOAD</div>
+                  <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--ink-primary)' }}>
+                    {formatRate(telemetry?.network.uploadBytesPerSec ?? 0)}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ flex: 1, minHeight: 90 }}>
+                <Oscilloscope
+                  primary={dlHistory}
+                  secondary={ulHistory}
+                  max={maxNet}
+                  labels={[formatRate(maxNet).replace(' ', ''), formatRate(maxNet / 2).replace(' ', ''), '0']}
+                />
+              </div>
+            </div>
+
+            <div className="panel-col">
+              <div className="module-head" style={{ marginBottom: 2 }}>
+                <span className="silkscreen">
+                  <span>05B //</span>
+                  <strong>STORAGE VOLUMES</strong>
+                </span>
+                <span className="mono" style={{ fontSize: 10, color: 'var(--ink-secondary)' }}>
+                  R {telemetry?.disk.readMbPerSec.toFixed(1) ?? '0.0'} · W {telemetry?.disk.writeMbPerSec.toFixed(1) ?? '0.0'} MB/s
+                </span>
+              </div>
+
+              <div className="drive-list">
+                {(telemetry?.disk.drives ?? []).map((drive) => (
+                  <div key={drive.name} className="drive-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <span className="mono" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-primary)' }}>
+                        {drive.name}{' '}
+                        <span style={{ fontWeight: 400, color: 'var(--ink-silk)', fontSize: 11 }}>
+                          {drive.label}
+                        </span>
+                      </span>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>
+                        {drive.usedGb} / {drive.totalGb} GB ({Math.round(drive.usedPercent)}%)
+                      </span>
+                    </div>
+                    <LedBarMeter
+                      value={drive.usedPercent}
+                      segments={26}
+                      height={8}
+                      mode={drive.usedPercent > 90 ? 'alert' : 'graded'}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};

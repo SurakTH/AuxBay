@@ -1,0 +1,21 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+
+# Frontend build & dependencies
+ui/node_modules/
+ui/dist/
+src/AuxBay.App/wwwroot/
+
+# Old locked directory leftover (if present)
+src/DeskPulse.App/
+
+# Logs & temp
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
