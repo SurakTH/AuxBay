@@ -1,22 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
-  AppWindow,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  FileText,
-  Folder,
-  Globe,
-  Pause,
-  Play,
-  Plus,
-  RotateCcw,
-  Settings,
-  Terminal,
-  Trash2,
-  X,
-} from 'lucide-react';
+  IconActivity,
+  IconApp,
+  IconCheck,
+  IconChevronDown,
+  IconChevronUp,
+  IconClose,
+  IconFile,
+  IconFolder,
+  IconGlobe,
+  IconPause,
+  IconPlay,
+  IconPlus,
+  IconReset,
+  IconSettings,
+  IconTerminal,
+  IconTrash,
+} from '../icons/HardwareIcons';
 import type {
   AppState,
   AudioMixerSnapshot,
@@ -99,19 +99,19 @@ function playGentleChime() {
 function renderLauncherIcon(icon: string) {
   switch (icon) {
     case 'globe':
-      return <Globe size={16} />;
+      return <IconGlobe size={16} />;
     case 'folder':
-      return <Folder size={16} />;
+      return <IconFolder size={16} />;
     case 'activity':
-      return <Activity size={16} />;
+      return <IconActivity size={16} />;
     case 'file':
-      return <FileText size={16} />;
+      return <IconFile size={16} />;
     case 'settings':
-      return <Settings size={16} />;
+      return <IconSettings size={16} />;
     case 'terminal':
-      return <Terminal size={16} />;
+      return <IconTerminal size={16} />;
     default:
-      return <AppWindow size={16} />;
+      return <IconApp size={16} />;
   }
 }
 
@@ -295,7 +295,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
           onClick={() => onUpdateState((prev) => ({ ...prev, utilityDrawerOpen: !prev.utilityDrawerOpen }))}
           title={drawerOpen ? 'Collapse Utility Drawer (Esc)' : 'Expand Utility Drawer'}
         >
-          {drawerOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          {drawerOpen ? <IconChevronDown size={13} /> : <IconChevronUp size={13} />}
           <span>{drawerOpen ? 'HIDE' : 'DOCK'}</span>
         </button>
       </div>
@@ -335,7 +335,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
                   onChange={(e) => setTodoDraft(e.target.value)}
                 />
                 <button type="submit" className="keycap" style={{ height: 32 }}>
-                  <Plus size={14} />
+                  <IconPlus size={14} />
                   <span>ADD</span>
                 </button>
               </form>
@@ -360,7 +360,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
                           }))
                         }
                       >
-                        {item.done && <Check size={11} />}
+                        {item.done && <IconCheck size={11} />}
                       </button>
                       <span
                         className={`todo-label${item.done ? ' done' : ''}`}
@@ -386,7 +386,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
                           }))
                         }
                       >
-                        <Trash2 size={13} />
+                        <IconTrash size={13} />
                       </button>
                     </div>
                   ))
@@ -462,7 +462,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
                   }}
                 >
                   <span className={`led-pip${timerRunning ? ' on' : ''}`} />
-                  {timerRunning ? <Pause size={15} /> : <Play size={15} />}
+                  {timerRunning ? <IconPause size={15} /> : <IconPlay size={15} />}
                   <span>{timerRunning ? 'PAUSE' : 'START'}</span>
                 </button>
                 <button
@@ -474,7 +474,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
                     setSecondsLeft(getTimerTotal(timerMode));
                   }}
                 >
-                  <RotateCcw size={15} />
+                  <IconReset size={15} />
                   <span>RESET</span>
                 </button>
               </div>
@@ -496,7 +496,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
                 style={{ height: 26, fontSize: 10 }}
                 onClick={() => setAddingKey((v) => !v)}
               >
-                {addingKey ? <X size={12} /> : <Plus size={12} />}
+                {addingKey ? <IconClose size={12} /> : <IconPlus size={12} />}
                 <span>{addingKey ? 'CANCEL' : 'ADD KEY'}</span>
               </button>
             </div>
@@ -544,7 +544,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
                       }));
                     }}
                   >
-                    <X size={12} />
+                    <IconClose size={12} />
                   </button>
                   <div style={{ color: 'var(--accent)' }}>{renderLauncherIcon(item.icon)}</div>
                   <div>

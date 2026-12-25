@@ -23,6 +23,7 @@ import { ChronoWeatherDeck } from './components/deck/ChronoWeatherDeck';
 import { AudioTransportDeck } from './components/deck/AudioTransportDeck';
 import { UtilityBay } from './components/deck/UtilityBay';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { AuxBayLogoMark } from './components/icons/HardwareIcons';
 
 const MAX_HISTORY = 60;
 
@@ -196,7 +197,7 @@ export const App: React.FC = () => {
         <header className="preview-bezel">
           <div className="preview-bezel-left">
             <div className="preview-brand">
-              <span className="led-pip on" style={{ width: 7, height: 7 }} />
+              <AuxBayLogoMark size={16} />
               <span>AUXBAY</span>
               <span className="preview-mk">MK-III</span>
             </div>

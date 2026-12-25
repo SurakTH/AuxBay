@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { IconClose, IconSearch } from './icons/HardwareIcons';
 import type { AccentTheme, AppState, CitySearchResult, UtilityTab } from '../types/dashboard';
 import { sendToHost } from '../bridge/hostBridge';
 import { DOCK_MODES } from './deck/UtilityBay';
@@ -45,7 +45,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <strong>SYSTEM CONFIG // MK-II</strong>
           </span>
           <button type="button" className="bezel-chip" style={{ height: 26 }} onClick={onClose} aria-label="Close settings">
-            <X size={13} />
+            <IconClose size={13} />
           </button>
         </div>
 
@@ -180,7 +180,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 onChange={(e) => setCityQuery(e.target.value)}
               />
               <button type="submit" className="keycap" style={{ height: 32 }}>
-                <Search size={13} />
+                <IconSearch size={13} />
               </button>
             </form>
             {cityResults.length > 0 && (

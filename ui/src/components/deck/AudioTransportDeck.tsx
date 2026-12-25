@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import { IconNext, IconPause, IconPlay, IconPrev } from '../icons/HardwareIcons';
 import type { AudioSnapshot, MediaSnapshot } from '../../types/dashboard';
 import { sendToHost } from '../../bridge/hostBridge';
 import { MixerFader } from '../hardware/MixerFader';
@@ -126,7 +126,7 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
               aria-label="Previous track"
               onClick={() => sendToHost('media:command', { command: 'previous' })}
             >
-              <SkipBack size={14} />
+              <IconPrev size={14} />
               <span>PREV</span>
             </button>
             <button
@@ -137,7 +137,7 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
               onClick={() => sendToHost('media:command', { command: 'playpause' })}
             >
               <span className={`led-pip${media?.isPlaying ? ' on' : ''}`} />
-              {media?.isPlaying ? <Pause size={14} /> : <Play size={14} />}
+              {media?.isPlaying ? <IconPause size={14} /> : <IconPlay size={14} />}
               <span>{media?.isPlaying ? 'PAUSE' : 'PLAY'}</span>
             </button>
             <button
@@ -148,7 +148,7 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
               onClick={() => sendToHost('media:command', { command: 'next' })}
             >
               <span>NEXT</span>
-              <SkipForward size={14} />
+              <IconNext size={14} />
             </button>
           </div>
         </div>

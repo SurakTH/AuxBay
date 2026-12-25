@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { IconVolume, IconVolumeMute } from '../../icons/HardwareIcons';
 import type { AudioMixerSnapshot } from '../../../types/dashboard';
 import { sendToHost } from '../../../bridge/hostBridge';
 
@@ -69,7 +69,7 @@ export const MixerModule: React.FC<MixerModuleProps> = ({ mixer }) => {
                   aria-label={s.isMuted ? `Unmute ${s.name}` : `Mute ${s.name}`}
                   onClick={() => sendToHost('audio:toggleAppMute', { pid: s.pid })}
                 >
-                  {s.isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                  {s.isMuted ? <IconVolumeMute size={13} /> : <IconVolume size={13} />}
                 </button>
                 <span className="app-mix-name" title={`${s.name} (PID ${s.pid})`}>
                   {s.name}

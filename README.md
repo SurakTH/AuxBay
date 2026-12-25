@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="assets/brand/auxbay-logo.svg" width="56" alt="AuxBay logo" />
+</p>
+
 # AuxBay (v1.0 / MK-III)
 
 Industrial hardware instrument dashboard for Windows secondary monitors — built with **.NET 8 (WPF + WebView2)** and **React 19 + TypeScript + Vite**.

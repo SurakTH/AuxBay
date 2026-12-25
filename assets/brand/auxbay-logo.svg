@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="AuxBay Logo">
+  <defs>
+    <linearGradient id="chassisRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#353A46" />
+      <stop offset="100%" stop-color="#191C22" />
+    </linearGradient>
+    <linearGradient id="auxBayFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF5E14" />
+      <stop offset="100%" stop-color="#E64200" />
+    </linearGradient>
+  </defs>
+
+  <!-- Matte Carbon Anodized Chassis -->
+  <rect x="6" y="6" width="244" height="244" rx="22" fill="#0D0E10" stroke="url(#chassisRim)" stroke-width="5" />
+  <rect x="14" y="14" width="228" height="228" rx="16" fill="#121316" />
+
+  <!-- Left: Primary Recessed OLED Telemetry Bay -->
+  <rect x="28" y="30" width="122" height="196" rx="8" fill="#050607" stroke="#22252C" stroke-width="3" />
+
+  <!-- Subtle Calibrated Graticule Lines -->
+  <line x1="36" y1="78" x2="142" y2="78" stroke="#181B22" stroke-width="2" />
+  <line x1="36" y1="128" x2="142" y2="128" stroke="#181B22" stroke-width="2" />
+  <line x1="36" y1="178" x2="142" y2="178" stroke="#181B22" stroke-width="2" />
+
+  <!-- Primary Bay LED Segment Bars & Crisp Chalk Readout Mark -->
+  <rect x="42" y="48" width="24" height="8" rx="1" fill="#EFECE6" />
+  <rect x="72" y="48" width="14" height="8" rx="1" fill="#5E636E" />
+  <rect x="42" y="196" width="16" height="12" rx="1" fill="#2FD67B" />
+  <rect x="62" y="196" width="16" height="12" rx="1" fill="#2FD67B" />
+  <rect x="82" y="196" width="16" height="12" rx="1" fill="#EFECE6" />
+  <rect x="102" y="196" width="16" height="12" rx="1" fill="#FF4F00" />
+  <rect x="122" y="196" width="14" height="12" rx="1" fill="#1B1E25" />
+
+  <!-- Sharp Stepped Oscilloscope Trace -->
+  <polyline
+    points="38,154 62,154 74,104 90,142 106,96 120,130 140,118"
+    fill="none"
+    stroke="#EFECE6"
+    stroke-width="6"
+    stroke-linecap="square"
+    stroke-linejoin="miter"
+  />
+  <circle cx="140" cy="118" r="5" fill="#FF4F00" />
+
+  <!-- Right: Signature Signal Orange Auxiliary Bay -->
+  <rect x="164" y="30" width="64" height="196" rx="8" fill="url(#auxBayFill)" />
+
+  <!-- Hardware Tactile Slots & Chalk LED Pip inside Aux Bay -->
+  <rect x="180" y="50" width="32" height="10" rx="2" fill="#0D0E10" />
+  <rect x="180" y="70" width="20" height="6" rx="1" fill="#0D0E10" fill-opacity="0.55" />
+  <rect x="184" y="188" width="24" height="20" rx="3" fill="#0D0E10" />
+  <rect x="191" y="195" width="10" height="6" rx="1" fill="#EFECE6" />
+</svg>

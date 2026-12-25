@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Plus, Trash2 } from 'lucide-react';
+import { IconCopy, IconPlus, IconTrash } from '../../icons/HardwareIcons';
 import type { ClipboardEntry, SnippetItem } from '../../../types/dashboard';
 import { sendToHost } from '../../../bridge/hostBridge';
 
@@ -90,7 +90,7 @@ export const ClipboardModule: React.FC<ClipboardModuleProps> = ({
           <input className="hw-input" placeholder="Label" value={label} onChange={(e) => setLabel(e.target.value)} />
           <input className="hw-input" placeholder="Text to save..." value={text} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="keycap" style={{ height: 32 }}>
-            <Plus size={13} />
+            <IconPlus size={13} />
           </button>
         </form>
         <div className="todo-scroll">
@@ -103,7 +103,7 @@ export const ClipboardModule: React.FC<ClipboardModuleProps> = ({
                 onClick={() => copyText(snp.id, snp.text)}
                 title="Copy snippet"
               >
-                <Copy size={11} />
+                <IconCopy size={11} />
                 <span>{copiedId === snp.id ? 'OK' : snp.label}</span>
               </button>
               <span className="clip-text" style={{ flex: 1, fontSize: 11.5, color: 'var(--ink-secondary)' }}>
@@ -115,7 +115,7 @@ export const ClipboardModule: React.FC<ClipboardModuleProps> = ({
                 style={{ position: 'static' }}
                 onClick={() => onSnippetsChange(snippets.filter((x) => x.id !== snp.id))}
               >
-                <Trash2 size={12} />
+                <IconTrash size={12} />
               </button>
             </div>
           ))}

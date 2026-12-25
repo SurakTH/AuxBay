@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { IconChevronLeft, IconChevronRight, IconPlus, IconTrash } from '../../icons/HardwareIcons';
 import type { DeadlineItem } from '../../../types/dashboard';
 
 interface CalendarModuleProps {
@@ -61,11 +61,11 @@ export const CalendarModule: React.FC<CalendarModuleProps> = ({ deadlines, onDea
       <div className="oled-well" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <button type="button" className="bezel-chip" style={{ height: 22 }} onClick={() => shiftMonth(-1)}>
-            <ChevronLeft size={12} />
+            <IconChevronLeft size={12} />
           </button>
           <span className="silkscreen" style={{ color: 'var(--ink-primary)' }}>{monthTitle}</span>
           <button type="button" className="bezel-chip" style={{ height: 22 }} onClick={() => shiftMonth(1)}>
-            <ChevronRight size={12} />
+            <IconChevronRight size={12} />
           </button>
         </div>
 
@@ -100,7 +100,7 @@ export const CalendarModule: React.FC<CalendarModuleProps> = ({ deadlines, onDea
           <input className="hw-input" placeholder="Event / Deadline..." value={title} onChange={(e) => setTitle(e.target.value)} />
           <input className="hw-input mono" type="date" value={dateIso} onChange={(e) => setDateIso(e.target.value)} />
           <button type="submit" className="keycap" style={{ height: 32 }}>
-            <Plus size={13} />
+            <IconPlus size={13} />
           </button>
         </form>
 
@@ -125,7 +125,7 @@ export const CalendarModule: React.FC<CalendarModuleProps> = ({ deadlines, onDea
                     style={{ position: 'static' }}
                     onClick={() => onDeadlinesChange(deadlines.filter((x) => x.id !== dl.id))}
                   >
-                    <Trash2 size={12} />
+                    <IconTrash size={12} />
                   </button>
                 </div>
               );

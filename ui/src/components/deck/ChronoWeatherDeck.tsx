@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { IconSync } from '../icons/HardwareIcons';
 import type { WeatherSnapshot } from '../../types/dashboard';
 import { sendToHost } from '../../bridge/hostBridge';
 
@@ -59,7 +59,7 @@ export const ChronoWeatherDeck: React.FC<ChronoWeatherDeckProps> = ({
           title="Refresh weather"
           onClick={() => sendToHost('weather:refresh')}
         >
-          <RefreshCw size={10} />
+          <IconSync size={11} />
           <span>SYNC</span>
         </button>
       </div>
