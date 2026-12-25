@@ -58,7 +58,24 @@ export const App: React.FC = () => {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [nowClock, setNowClock] = useState(() => new Date());
+  const [pixelShift, setPixelShift] = useState<[number, number]>([0, 0]);
   const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (state.dimMode !== 'oled') return;
+    const t = window.setInterval(() => setNowClock(new Date()), 1000);
+    const s = window.setInterval(() => {
+      setPixelShift([
+        Math.round((Math.random() - 0.5) * 16),
+        Math.round((Math.random() - 0.5) * 16),
+      ]);
+    }, 60000);
+    return () => {
+      window.clearInterval(t);
+      window.clearInterval(s);
+    };
+  }, [state.dimMode]);
 
   const persistState = useCallback((next: AppState) => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -123,6 +140,11 @@ export const App: React.FC = () => {
         case 'ui:toggleSettings':
           setSettingsOpen((v) => !v);
           break;
+        case 'ui:dimMode': {
+          const mode = (msg.payload as { mode?: 'normal' | 'dim' | 'oled' })?.mode ?? 'normal';
+          setState((prev) => ({ ...prev, dimMode: mode }));
+          break;
+        }
         case 'toast': {
           const payload = msg.payload as { message?: string };
           if (payload?.message) {
@@ -144,7 +166,10 @@ export const App: React.FC = () => {
         e.preventDefault();
         sendToHost('window:toggleFullscreen');
       } else if (e.key === 'Escape') {
-        if (settingsOpen) {
+        if (state.dimMode === 'oled') {
+          updateState((prev) => ({ ...prev, dimMode: 'normal' }));
+          sendToHost('ui:setDimMode', { mode: 'normal' });
+        } else if (settingsOpen) {
           setSettingsOpen(false);
         } else if (state.utilityDrawerOpen) {
           updateState((prev) => ({ ...prev, utilityDrawerOpen: false }));
@@ -155,7 +180,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, state.utilityDrawerOpen, windowState.isFullscreen, updateState]);
+  }, [settingsOpen, state.dimMode, state.utilityDrawerOpen, windowState.isFullscreen, updateState]);
 
   const inHost = isWebViewHost();
 
@@ -163,6 +188,7 @@ export const App: React.FC = () => {
     <div
       className="mk2-root"
       data-accent={state.accentTheme}
+      data-dim={state.dimMode || 'normal'}
       data-eco={windowState.ecoModeActive ? 'true' : 'false'}
     >
       {/* Standalone browser preview mirror of the native WPF 36px Top Bezel */}
@@ -187,6 +213,16 @@ export const App: React.FC = () => {
             <button type="button" className="bezel-chip">M1</button>
             <button type="button" className="bezel-chip active">M2</button>
             <button type="button" className="bezel-chip">PIN</button>
+            <button
+              type="button"
+              className={`bezel-chip${state.dimMode !== 'normal' ? ' active' : ''}`}
+              onClick={() => {
+                const next = state.dimMode === 'normal' ? 'dim' : state.dimMode === 'dim' ? 'oled' : 'normal';
+                updateState((prev) => ({ ...prev, dimMode: next }));
+              }}
+            >
+              {state.dimMode === 'dim' ? 'DIM 45%' : state.dimMode === 'oled' ? 'OLED' : 'DIM'}
+            </button>
             <button type="button" className="bezel-chip">F11</button>
             <button type="button" className="bezel-chip" onClick={() => setSettingsOpen((v) => !v)}>SET</button>
             <span style={{ width: 1, height: 16, background: '#22252C' }} />
@@ -246,6 +282,32 @@ export const App: React.FC = () => {
         onUpdateState={updateState}
         onClose={() => setSettingsOpen(false)}
       />
+
+      {state.dimMode === 'oled' && (
+        <div
+          className="oled-night-overlay"
+          onClick={() => {
+            updateState((prev) => ({ ...prev, dimMode: 'normal' }));
+            sendToHost('ui:setDimMode', { mode: 'normal' });
+          }}
+        >
+          <div style={{ transform: `translate(${pixelShift[0]}px, ${pixelShift[1]}px)`, textAlign: 'center' }}>
+            <div className="oled-night-time">
+              {String(nowClock.getHours()).padStart(2, '0')}:{String(nowClock.getMinutes()).padStart(2, '0')}
+            </div>
+            <div className="oled-night-meta mono">
+              {nowClock.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()}
+              {'  ·  '}
+              GPU {telemetry?.gpu.available ? `${telemetry.gpu.temperatureC}°C` : '--'}
+              {'  ·  '}
+              CPU {telemetry?.cpu.temperatureC != null ? `${Math.round(telemetry.cpu.temperatureC)}°C` : `${Math.round(telemetry?.cpu.totalPercent ?? 0)}%`}
+              {'  ·  '}
+              RAM {telemetry ? `${Math.round(telemetry.ram.usedPercent)}%` : '--'}
+            </div>
+            <div className="oled-night-hint mono">CLICK OR ESC TO WAKE</div>
+          </div>
+        </div>
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

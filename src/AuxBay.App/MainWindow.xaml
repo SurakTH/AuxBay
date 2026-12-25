@@ -208,6 +208,14 @@
                             Click="PinButton_Click"
                             ToolTip="Always on top" />
 
+                    <Button x:Name="DimButton"
+                            Style="{StaticResource BezelButtonStyle}"
+                            Content="DIM"
+                            Margin="0,0,4,0"
+                            VerticalAlignment="Center"
+                            Click="DimButton_Click"
+                            ToolTip="Cycle brightness: Normal / Dim 45% / OLED Night Clock" />
+
                     <Button x:Name="FullscreenButton"
                             Style="{StaticResource BezelButtonStyle}"
                             Content="F11"

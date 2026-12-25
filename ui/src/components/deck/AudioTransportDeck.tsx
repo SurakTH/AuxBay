@@ -10,19 +10,41 @@ interface AudioTransportDeckProps {
   onAudioLocalChange: (next: AudioSnapshot) => void;
 }
 
+function formatTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
 export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
   media,
   audio,
   onAudioLocalChange,
 }) => {
   const [localVol, setLocalVol] = useState(audio?.volumePercent ?? 50);
+  const [posSec, setPosSec] = useState(media?.positionSeconds ?? 0);
 
   useEffect(() => {
     if (audio) setLocalVol(audio.volumePercent);
   }, [audio?.volumePercent]);
 
+  useEffect(() => {
+    setPosSec(media?.positionSeconds ?? 0);
+  }, [media?.positionSeconds, media?.timelineUpdatedAtMs, media?.title]);
+
+  useEffect(() => {
+    if (!media?.isPlaying || !media?.durationSeconds || media.durationSeconds <= 0) return;
+    const id = window.setInterval(() => {
+      setPosSec((prev) => Math.min(media.durationSeconds ?? 0, prev + 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [media?.isPlaying, media?.durationSeconds]);
+
   const hasSession = Boolean(media?.hasSession);
   const muted = Boolean(audio?.isMuted) || localVol === 0;
+  const duration = media?.durationSeconds ?? 0;
+  const progressPct = duration > 0 ? Math.max(0, Math.min(100, (posSec / duration) * 100)) : 0;
 
   const handleVolumeChange = (volume: number) => {
     setLocalVol(volume);
@@ -81,6 +103,17 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
                 <div className="media-artist">
                   {hasSession ? media?.artist || media?.album || 'Unknown Artist' : 'Spotify · YouTube · VLC'}
                 </div>
+                {hasSession && duration > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                    <div style={{ height: 3, width: '100%', background: '#1B1E25', borderRadius: 2, overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${progressPct}%`, background: 'var(--accent)' }} />
+                    </div>
+                    <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--ink-silk)' }}>
+                      <span>{formatTime(posSec)}</span>
+                      <span>{formatTime(duration)}</span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

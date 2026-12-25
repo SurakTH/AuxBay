@@ -14,6 +14,7 @@
     <AssemblyName>AuxBay.App</AssemblyName>
     <RootNamespace>AuxBay.App</RootNamespace>
     <Platforms>x64</Platforms>
+    <ApplicationIcon>Assets\auxbay.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +24,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="Assets\auxbay.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="wwwroot\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

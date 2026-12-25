@@ -49,7 +49,7 @@ interface UtilityBayProps {
   onUpdateState: (updater: (prev: AppState) => AppState) => void;
 }
 
-const MODES: { id: UtilityTab; code: string; label: string }[] = [
+export const DOCK_MODES: { id: UtilityTab; code: string; label: string }[] = [
   { id: 'notes', code: '01', label: 'TASKS' },
   { id: 'timer', code: '02', label: 'TIMER' },
   { id: 'launcher', code: '03', label: 'LAUNCH' },
@@ -62,6 +62,8 @@ const MODES: { id: UtilityTab; code: string; label: string }[] = [
   { id: 'calc', code: '10', label: 'CALC' },
   { id: 'cal', code: '11', label: 'CAL' },
 ];
+
+const MODES = DOCK_MODES;
 
 type TimerMode = 'focus' | 'short' | 'long';
 
@@ -124,7 +126,12 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
   clipboardHistory,
   onUpdateState,
 }) => {
-  const activeTab = state.activeUtilityTab || 'notes';
+  const hiddenSet = new Set(state.hiddenDockTabs ?? []);
+  const visibleModes = MODES.filter((m) => !hiddenSet.has(m.id));
+  const safeModes = visibleModes.length > 0 ? visibleModes : MODES;
+  const activeTab = safeModes.some((m) => m.id === state.activeUtilityTab)
+    ? state.activeUtilityTab
+    : safeModes[0].id;
   const drawerOpen = Boolean(state.utilityDrawerOpen);
 
   // Tasks state
@@ -181,14 +188,15 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
     return () => window.clearInterval(id);
   }, [timerRunning, timerMode, state.pomodoro, onUpdateState]);
 
-  // Keyboard shortcuts 1-5 to switch/toggle Utility Dock drawer
+  // Keyboard shortcuts 1-5 to switch/toggle Utility Dock drawer (disabled inside Calculator!)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (drawerOpen && activeTab === 'calc') return;
       const idx = ['1', '2', '3', '4', '5'].indexOf(e.key);
-      if (idx >= 0) {
-        const nextTab = MODES[idx].id;
+      if (idx >= 0 && safeModes[idx]) {
+        const nextTab = safeModes[idx].id;
         onUpdateState((prev) => ({
           ...prev,
           activeUtilityTab: nextTab,
@@ -198,7 +206,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onUpdateState]);
+  }, [onUpdateState, drawerOpen, activeTab, state.hiddenDockTabs]);
 
   const sortedProcs = useMemo(() => {
     const copy = [...(telemetry?.processes ?? [])];
@@ -264,7 +272,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
       {/* Persistent 38px Collapsible Hardware Dock Bar */}
       <div className="utility-dock-bar">
         <div className="dock-mode-row">
-          {MODES.map((m) => {
+          {safeModes.map((m) => {
             const active = drawerOpen && activeTab === m.id;
             return (
               <button

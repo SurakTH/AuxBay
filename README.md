@@ -1,62 +1,50 @@
-# AuxBay
+# AuxBay (v1.0 / MK-III)
 
-Lightweight, zero-stutter Windows second-monitor all-in-one dashboard built with **.NET 8 (WPF + WebView2)** and **React 19 + TypeScript + Vite**.
+Industrial hardware instrument dashboard for Windows secondary monitors — built with **.NET 8 (WPF + WebView2)** and **React 19 + TypeScript + Vite**.
 
-## Features
+Styled in **Matte Carbon + Signal Orange** (inspired by Teenage Engineering / Braun / Nothing) with `PerMonitorV2` Mixed-DPI crispness across `2K 125%` and `4K 200%` displays.
 
-- **Low-overhead hardware telemetry (no Admin rights required)**:
-  - **NVIDIA GPU** directly via `nvml.dll` P/Invoke (Load %, VRAM, Temp °C, Fan %, Power W / Limit W, Core & Memory Clock, 60-sample sparkline) with `nvidia-smi` fallback.
-  - **CPU** total + per-core utilization via `NtQuerySystemInformation` (`ntdll.dll`).
-  - **RAM** via `GlobalMemoryStatusEx` (`kernel32.dll`).
-  - **Network** live download/upload throughput + active adapter info.
-  - **Disk** fixed-drive capacity bars + live read/write throughput.
-  - **Top Processes** sortable by CPU or RAM.
-- **Everyday second-monitor hub**:
-  - **Clock & Uptime** (12h/24h toggle).
-  - **Weather** via keyless Open-Meteo (city search, cached 20 minutes).
-  - **Now Playing** via WinRT SMTC (Spotify, Chrome/Edge YouTube, VLC, etc.) with cover art and media controls.
-  - **Volume & Mute** via Windows Core Audio COM (`IAudioEndpointVolume`).
-  - **Pomodoro / Focus Timer** with optional gentle completion chime.
-  - **Quick Launcher** for apps, folders, URLs, and URI schemes (`steam://`, `discord://`).
-  - **Notes & To-Do** auto-saving scratchpad + checklist (full Thai & English support).
-- **Multi-monitor & gaming aware**:
-  - Remembers last monitor, 1-click monitor switcher (`M1` / `M2`), borderless fullscreen (`F11`), Always-on-Top pin, System Tray icon, and optional Auto-Start with Windows (`HKCU\...\Run`).
-  - **Auto Gaming / Eco Mode** detects D3D fullscreen games via `SHQueryUserNotificationState`, throttling polling from `1s` to `3s` and disabling CSS animations.
-  - **Thermal & RAM Alerts** with customizable thresholds.
-  - **Smart Bento Grid** with 3 presets (`Balanced`, `Gaming`, `Focus`), landscape 12-col / portrait 4-col reflow, and drag-to-reorder Customize Mode.
-  - **4 Obsidian Precision Accent Themes**: Signal Ice, Amber Instrument, Phosphor Mint, Crimson Studio.
+## Highlights
+
+- **Native WPF Top Bezel (36px)**:
+  - True `SingleBorderWindow` + `WindowChrome` maximize/restore (`☐` ↔ `❐`) with **Windows 11 Snap Layouts** hover menu and exact bounds on 4K 200% monitors.
+  - Monitor switcher (`M1`/`M2` showing real resolution & DPI scale), `LIVE 1Hz / ECO 3Hz` toggle, `PIN` (Always on Top), `DIM` (Normal → Dim 45% → OLED Night Clock), `F11` borderless fullscreen, and System Tray icon.
+- **Dual-Hero Telemetry (`SYS-01`)**:
+  - **NVIDIA GPU** via `nvml.dll` P/Invoke (Load %, Temp °C, Power W, Clock MHz, Fan %, VRAM, 24-seg LED bar).
+  - **CPU** total % + model name + live GHz + **per-core LED strip** + **Smart Hybrid CPU Temperature** (auto HWiNFO64 shared memory without Admin, plus built-in `LibreHardwareMonitorLib` via 1-click `TEMP [ADMIN]`).
+  - Calibrated **Dual-Trace Oscilloscope** (`GPU` vs `CPU`) with crisp unstretched HTML axis labels.
+  - **4 Always-Visible Meter Rails**: `VRAM` | `RAM` | `NET ↓/↑` | `DISK` (click to cycle `C: → D: → E: → F:`).
+- **Chrono, Weather & Transport (`CLK-02` / `AUD-03`)**:
+  - Large clock (12h/24h), uptime, keyless Open-Meteo weather with city search.
+  - WinRT SMTC Now Playing with cover art, **live timeline progress bar (`MM:SS / MM:SS`)**, tactile transport keycaps, and pointer-draggable **Vertical Mixer Fader** (`MUTE` LED).
+- **Collapsible 11-Module Bottom Utility Dock** (customizable in Settings):
+  - `01 TASKS` — Checklist + auto-saving Scratchpad (Thai & English)
+  - `02 TIMER` — Focus / Short / Long Pomodoro timer with LED bar & gentle chime
+  - `03 LAUNCH` — Tactile Macro Keypad for apps, folders, URLs, and URI schemes
+  - `04 PROCS` — Top processes ledger (sort by CPU / RAM)
+  - `05 NET` — Dual-trace Network Oscilloscope + all fixed drive volumes & R/W MB/s
+  - `06 MIXER` — 1-click Audio Output Device Switcher + Per-App Volume Mixer
+  - `07 SYSTEM` — Power Plan Switcher + Lock, Display Off, Sleep, Settings, Restart Explorer
+  - `08 PING` — Live Ping / Average / Jitter / Loss % Oscilloscope + Local IP
+  - `09 CLIP` — Event-driven Clipboard History (`WM_CLIPBOARDUPDATE`) + Pinned Snippets
+  - `10 CALC` — **Braun ET66** tactile hardware calculator with full keyboard input & `COPY`
+  - `11 CAL` — Monthly calendar grid + Deadlines & Countdowns (`D-X` / `TODAY`)
 
 ## Keyboard Shortcuts
 
-- `F11` — Toggle borderless fullscreen on current monitor
-- `Esc` — Exit fullscreen or close Settings / Customize panel
+- `F11` — Toggle borderless fullscreen
+- `Esc` — Close Settings / wake OLED Night Clock / collapse Utility Dock / exit fullscreen
+- `1`–`5` — Toggle Utility Dock modules `01`–`05` (disabled while typing or using `10 CALC`)
 
-## Build & Run
+## Build & Install
 
-### Full Release Build
 ```powershell
+# Full Release build (UI + .NET 8 x64)
 .\scripts\build.ps1
-```
 
-### Run Release App
-```powershell
-.\src\AuxBay.App\bin\x64\Release\net8.0-windows10.0.19041.0\AuxBay.App.exe
-```
+# Create Start Menu & Desktop shortcuts with custom icon
+.\scripts\install-shortcut.ps1
 
-### Run UI Standalone (Browser Mock Mode)
-```powershell
-cd ui
-npm install
-npm run dev
-```
-
-### Run Backend + UI Dev Mode
-Start `npm run dev` in `ui/`, then run:
-```powershell
-dotnet run --project .\src\AuxBay.App -- --dev
-```
-
-### Run Unit Tests
-```powershell
+# Run unit tests
 dotnet test .\AuxBay.sln -c Release
 ```

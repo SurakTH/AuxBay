@@ -72,6 +72,15 @@ public sealed class StateStore
                 if (state.CpuTempAlertC <= 0) state.CpuTempAlertC = 90;
                 if (state.RamUsageAlertPct <= 0) state.RamUsageAlertPct = 90;
                 if (string.IsNullOrWhiteSpace(state.PingHost)) state.PingHost = "1.1.1.1";
+                if (state.DimMode is not ("normal" or "dim" or "oled")) state.DimMode = "normal";
+                state.HiddenDockTabs = (state.HiddenDockTabs ?? new List<string>())
+                    .Where(t => ValidUtilityTabs.Contains(t, StringComparer.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (state.HiddenDockTabs.Count >= ValidUtilityTabs.Length)
+                {
+                    state.HiddenDockTabs.Clear();
+                }
                 if (string.IsNullOrWhiteSpace(state.AccentTheme) ||
                     state.AccentTheme.Equals("ice", StringComparison.OrdinalIgnoreCase) ||
                     !ValidAccents.Contains(state.AccentTheme, StringComparer.OrdinalIgnoreCase))
@@ -163,6 +172,8 @@ public sealed class StateStore
         CpuTempAlertC = 90,
         RamUsageAlertPct = 90,
         Use24HourClock = true,
+        DimMode = "normal",
+        HiddenDockTabs = new List<string>(),
         WeatherCity = "Bangkok",
         WeatherLat = 13.7563,
         WeatherLon = 100.5018,

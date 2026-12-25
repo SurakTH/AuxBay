@@ -1700,3 +1700,45 @@ body,
   border: 1px solid var(--accent);
   color: var(--ink-primary);
 }
+
+/* ============================================================================
+   v1.0 OLED NIGHT / DIMMER MODE
+   ============================================================================ */
+[data-dim='dim'] .instrument-chassis {
+  filter: brightness(0.45);
+}
+
+.oled-night-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.oled-night-time {
+  font-family: var(--font-display);
+  font-size: clamp(84px, 14vw, 180px);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: rgba(239, 236, 230, 0.32);
+  font-variant-numeric: tabular-nums;
+}
+
+.oled-night-meta {
+  margin-top: 18px;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 79, 0, 0.45);
+}
+
+.oled-night-hint {
+  margin-top: 32px;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: rgba(132, 138, 152, 0.35);
+}

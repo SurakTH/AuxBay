@@ -78,6 +78,8 @@ public class TelemetryAndStateTests
             initial.AccentTheme = "ice";
             initial.ActiveUtilityTab = "netdisk";
             initial.UtilityDrawerOpen = true;
+            initial.DimMode = "oled";
+            initial.HiddenDockTabs = new List<string> { "calc", "cal" };
             initial.NotesText = "สวัสดี AuxBay";
             initial.GpuTempAlertC = 82;
             initial.Widgets = new List<WidgetConfig> { new() { Id = "gpu", Visible = false, Span = 2 } };
@@ -87,6 +89,9 @@ public class TelemetryAndStateTests
             Assert.Equal("orange", reloaded.AccentTheme); // legacy "ice" migrates to MK-II "orange"
             Assert.Equal("netdisk", reloaded.ActiveUtilityTab);
             Assert.True(reloaded.UtilityDrawerOpen);
+            Assert.Equal("oled", reloaded.DimMode);
+            Assert.Equal(2, reloaded.HiddenDockTabs.Count);
+            Assert.Contains("calc", reloaded.HiddenDockTabs);
             Assert.Equal("สวัสดี AuxBay", reloaded.NotesText);
             Assert.Equal(82, reloaded.GpuTempAlertC);
             Assert.Equal(StateStore.AllWidgetIds.Length, reloaded.Widgets.Count);

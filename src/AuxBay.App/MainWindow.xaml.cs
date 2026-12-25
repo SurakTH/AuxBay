@@ -556,6 +556,22 @@ public partial class MainWindow : Window
         PinButton.BorderBrush = Topmost ? accent : dimBorder;
         PinButton.Foreground = Topmost ? accent : dimText;
 
+        string dimMode = _state.DimMode ?? "normal";
+        DimButton.Content = dimMode switch
+        {
+            "dim" => "DIM 45%",
+            "oled" => "OLED",
+            _ => "DIM"
+        };
+        DimButton.BorderBrush = dimMode != "normal" ? accent : dimBorder;
+        DimButton.Foreground = dimMode != "normal" ? accent : dimText;
+        TopBezel.Opacity = dimMode switch
+        {
+            "dim" => 0.62,
+            "oled" => 0.35,
+            _ => 1.0
+        };
+
         FullscreenButton.BorderBrush = _isFullscreen ? accent : dimBorder;
         FullscreenButton.Foreground = _isFullscreen ? accent : dimText;
     }
@@ -608,7 +624,27 @@ public partial class MainWindow : Window
     // Bezel Click Handlers
     private void EcoButton_Click(object sender, RoutedEventArgs e) => SetEcoManual(!_ecoManualOverride);
     private void PinButton_Click(object sender, RoutedEventArgs e) => SetTopmost(!Topmost);
+    private void DimButton_Click(object sender, RoutedEventArgs e) => CycleDimMode();
     private void FullscreenButton_Click(object sender, RoutedEventArgs e) => SetFullscreen(!_isFullscreen);
+
+    private void CycleDimMode()
+    {
+        string next = _state.DimMode switch
+        {
+            "normal" => "dim",
+            "dim" => "oled",
+            _ => "normal"
+        };
+        SetDimMode(next);
+    }
+
+    private void SetDimMode(string mode)
+    {
+        _state.DimMode = mode is "dim" or "oled" ? mode : "normal";
+        _stateStore.Save(_state);
+        UpdateBezelControls();
+        PostMessage("ui:dimMode", new { mode = _state.DimMode });
+    }
     private void SettingsButton_Click(object sender, RoutedEventArgs e) => PostMessage("ui:toggleSettings", new { });
     private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void MaxRestoreButton_Click(object sender, RoutedEventArgs e) => ToggleMaximizeRestore();
@@ -1062,6 +1098,13 @@ public partial class MainWindow : Window
                     _clipboardHistory.Clear();
                     PostMessage("clipboard:history", _clipboardHistory.GetEntries());
                     break;
+
+                case "ui:setDimMode":
+                    if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("mode", out var dmEl))
+                    {
+                        SetDimMode(dmEl.GetString() ?? "normal");
+                    }
+                    break;
             }
         }
         catch
@@ -1268,6 +1311,19 @@ public partial class MainWindow : Window
 
     private Icon CreateTrayIcon()
     {
+        try
+        {
+            string icoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "auxbay.ico");
+            if (File.Exists(icoPath))
+            {
+                return new Icon(icoPath);
+            }
+        }
+        catch
+        {
+            // Fall back to programmatic icon.
+        }
+
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
         {

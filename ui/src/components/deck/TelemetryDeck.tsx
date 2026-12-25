@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { TelemetrySnapshot } from '../../types/dashboard';
 import { sendToHost } from '../../bridge/hostBridge';
 import { LedBarMeter } from '../hardware/LedBarMeter';
@@ -28,7 +28,10 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
   const ram = telemetry?.ram;
   const net = telemetry?.network;
   const disk = telemetry?.disk;
-  const primaryDrive = disk?.drives[0];
+  const [driveIdx, setDriveIdx] = useState(0);
+  const drives = disk?.drives ?? [];
+  const safeDriveIdx = drives.length > 0 ? driveIdx % drives.length : 0;
+  const primaryDrive = drives[safeDriveIdx];
 
   const gpuAlert = Boolean(telemetry?.alerts.gpuThermalAlert);
   const cpuAlert = Boolean(telemetry?.alerts.cpuThermalAlert);
@@ -274,9 +277,23 @@ export const TelemetryDeck: React.FC<TelemetryDeckProps> = ({
           </div>
         </div>
 
-        <div className="meter-rail">
+        <div
+          className="meter-rail"
+          style={{ cursor: drives.length > 1 ? 'pointer' : 'default' }}
+          title={drives.length > 1 ? 'Click to cycle storage drives' : undefined}
+          onClick={() => {
+            if (drives.length > 1) setDriveIdx((i) => (i + 1) % drives.length);
+          }}
+        >
           <div className="meter-rail-top">
-            <span className="silkscreen">{primaryDrive?.name || 'DISK'}</span>
+            <span className="silkscreen">
+              {primaryDrive?.name || 'DISK'}
+              {drives.length > 1 && (
+                <span style={{ color: 'var(--ink-silk)', fontSize: 9 }}>
+                  {safeDriveIdx + 1}/{drives.length}
+                </span>
+              )}
+            </span>
             <span className="meter-rail-val">
               {primaryDrive ? `${primaryDrive.usedGb}/${primaryDrive.totalGb}G` : '--'}
             </span>

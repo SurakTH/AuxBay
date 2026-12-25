@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { sendToHost } from '../../../bridge/hostBridge';
 
 export const CalculatorModule: React.FC = () => {
@@ -82,13 +82,44 @@ export const CalculatorModule: React.FC = () => {
     window.setTimeout(() => setCopied(false), 900);
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if (e.key >= '0' && e.key <= '9') {
+        e.preventDefault();
+        inputDigit(e.key);
+      } else if (e.key === '.') {
+        e.preventDefault();
+        inputDigit('.');
+      } else if (e.key === '+' || e.key === '-' || e.key === '*' || e.key === '/') {
+        e.preventDefault();
+        handleOp(e.key);
+      } else if (e.key === 'Enter' || e.key === '=') {
+        e.preventDefault();
+        handleEq();
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleBackspace();
+      } else if (e.key === '%') {
+        e.preventDefault();
+        handlePercent();
+      } else if (e.key === 'Delete' || e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        handleClear();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   return (
     <div className="calc-shell">
       <div className="oled-well calc-screen">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span className="silkscreen">
             <span className="led-pip on" />
-            <span>ET66 //</span>
+            <span>ET66 // KB ·</span>
             <strong>{prevVal !== null && op ? `${prevVal} ${op}` : 'READY'}</strong>
           </span>
           <button type="button" className="bezel-chip" style={{ height: 22 }} onClick={handleCopy}>

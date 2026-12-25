@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Search, X } from 'lucide-react';
-import type { AccentTheme, AppState, CitySearchResult } from '../types/dashboard';
+import type { AccentTheme, AppState, CitySearchResult, UtilityTab } from '../types/dashboard';
 import { sendToHost } from '../bridge/hostBridge';
+import { DOCK_MODES } from './deck/UtilityBay';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -206,6 +207,35 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="setting-group">
+            <span className="silkscreen">UTILITY DOCK TABS</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+              {DOCK_MODES.map((m) => {
+                const hidden = (state.hiddenDockTabs ?? []).includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`bezel-chip${!hidden ? ' active' : ''}`}
+                    onClick={() =>
+                      onUpdateState((prev) => {
+                        const cur = new Set<UtilityTab>(prev.hiddenDockTabs ?? []);
+                        if (cur.has(m.id)) {
+                          cur.delete(m.id);
+                        } else if (cur.size < DOCK_MODES.length - 1) {
+                          cur.add(m.id);
+                        }
+                        return { ...prev, hiddenDockTabs: Array.from(cur) };
+                      })
+                    }
+                  >
+                    {m.code} {m.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="setting-group" style={{ borderBottom: 0 }}>

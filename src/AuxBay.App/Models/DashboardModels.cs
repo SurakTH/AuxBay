@@ -105,6 +105,9 @@ public sealed class MediaSnapshot
     public string AppName { get; set; } = "";
     public bool IsPlaying { get; set; }
     public string? ThumbnailDataUrl { get; set; }
+    public double PositionSeconds { get; set; }
+    public double DurationSeconds { get; set; }
+    public long TimelineUpdatedAtMs { get; set; }
 }
 
 public sealed class AudioSnapshot
@@ -275,6 +278,8 @@ public sealed class AppState
     public int CpuTempAlertC { get; set; } = 90;
     public int RamUsageAlertPct { get; set; } = 90;
     public bool Use24HourClock { get; set; } = true;
+    public string DimMode { get; set; } = "normal";
+    public List<string> HiddenDockTabs { get; set; } = new();
     public string WeatherCity { get; set; } = "Bangkok";
     public double WeatherLat { get; set; } = 13.7563;
     public double WeatherLon { get; set; } = 100.5018;

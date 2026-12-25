@@ -96,6 +96,8 @@ export function createDefaultState(): AppState {
     cpuTempAlertC: 90,
     ramUsageAlertPct: 90,
     use24HourClock: true,
+    dimMode: 'normal',
+    hiddenDockTabs: [],
     weatherCity: 'Bangkok',
     weatherLat: 13.7563,
     weatherLon: 100.5018,
@@ -185,6 +187,9 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
     appName: 'Spotify',
     isPlaying: true,
     thumbnailDataUrl: null,
+    positionSeconds: 102,
+    durationSeconds: 230,
+    timelineUpdatedAtMs: Date.now(),
   };
   const mockAudio: AudioSnapshot = {
     available: true,

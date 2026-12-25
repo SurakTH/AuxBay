@@ -120,6 +120,9 @@ export interface MediaSnapshot {
   appName: string;
   isPlaying: boolean;
   thumbnailDataUrl?: string | null;
+  positionSeconds?: number;
+  durationSeconds?: number;
+  timelineUpdatedAtMs?: number;
 }
 
 export interface AudioSnapshot {
@@ -272,6 +275,8 @@ export interface AppState {
   cpuTempAlertC: number;
   ramUsageAlertPct: number;
   use24HourClock: boolean;
+  dimMode: 'normal' | 'dim' | 'oled';
+  hiddenDockTabs: UtilityTab[];
   weatherCity: string;
   weatherLat: number;
   weatherLon: number;

@@ -37,12 +37,24 @@ public sealed class MediaSessionService
 
             var props = await session.TryGetMediaPropertiesAsync();
             var playback = session.GetPlaybackInfo();
+            var timeline = session.GetTimelineProperties();
 
             string title = props?.Title ?? "";
             string artist = props?.Artist ?? "";
             string album = props?.AlbumTitle ?? "";
             string appName = FormatAppName(session.SourceAppUserModelId ?? "");
             bool isPlaying = playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+
+            double durationSec = 0;
+            double positionSec = 0;
+            if (timeline is not null)
+            {
+                durationSec = Math.Max(0, (timeline.EndTime - timeline.StartTime).TotalSeconds);
+                if (durationSec > 0)
+                {
+                    positionSec = Math.Clamp((timeline.Position - timeline.StartTime).TotalSeconds, 0, durationSec);
+                }
+            }
 
             string thumbKey = $"{appName}|{title}|{artist}|{album}";
             if (thumbKey != _cachedThumbKey)
@@ -59,7 +71,10 @@ public sealed class MediaSessionService
                 Album = album,
                 AppName = appName,
                 IsPlaying = isPlaying,
-                ThumbnailDataUrl = _cachedThumbDataUrl
+                ThumbnailDataUrl = _cachedThumbDataUrl,
+                PositionSeconds = Math.Round(positionSec, 1),
+                DurationSeconds = Math.Round(durationSec, 1),
+                TimelineUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
         }
         catch
