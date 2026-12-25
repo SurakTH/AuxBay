@@ -136,6 +136,7 @@ public partial class MainWindow : Window
         _isFullscreen = _state.IsFullscreen;
         Topmost = _state.IsTopmost;
 
+        TryApplyWindowIcon();
         SetupTrayIcon();
 
         SourceInitialized += OnSourceInitialized;
@@ -1307,6 +1308,25 @@ public partial class MainWindow : Window
             ContextMenuStrip = menu
         };
         _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
+    }
+
+    private void TryApplyWindowIcon()
+    {
+        try
+        {
+            string icoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "auxbay.ico");
+            if (File.Exists(icoPath))
+            {
+                Icon = System.Windows.Media.Imaging.BitmapFrame.Create(
+                    new Uri(icoPath, UriKind.Absolute),
+                    System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreImageCache,
+                    System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            }
+        }
+        catch
+        {
+            // Ignore icon load failures.
+        }
     }
 
     private Icon CreateTrayIcon()

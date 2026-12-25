@@ -37,3 +37,13 @@ if (-not $SkipDesktop) {
     $desktopPath = Join-Path ([Environment]::GetFolderPath("Desktop")) "AuxBay.lnk"
     Create-Shortcut $desktopPath
 }
+
+# Notify Windows Explorer to refresh cached shell/taskbar icons
+try {
+    Add-Type -Namespace Win32 -Name ShellNotify -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("shell32.dll")]
+public static extern void SHChangeNotify(int wEventId, int uFlags, System.IntPtr dwItem1, System.IntPtr dwItem2);
+"@ -ErrorAction SilentlyContinue
+    [Win32.ShellNotify]::SHChangeNotify(0x08000000, 0x0000, [System.IntPtr]::Zero, [System.IntPtr]::Zero)
+}
+catch { }
