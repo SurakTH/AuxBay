@@ -413,7 +413,10 @@ public sealed class AudioVolumeService
         {
             using var proc = Process.GetProcessById(pid);
             if (!string.IsNullOrWhiteSpace(proc.ProcessName))
-                return proc.ProcessName;
+            {
+                string raw = proc.ProcessName.Trim();
+                return raw.Length > 1 ? char.ToUpperInvariant(raw[0]) + raw[1..] : raw.ToUpperInvariant();
+            }
         }
         catch
         {

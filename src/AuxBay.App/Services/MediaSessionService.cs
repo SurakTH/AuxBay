@@ -13,6 +13,8 @@ public sealed class MediaSessionService
     private bool _initAttempted;
     private string _cachedThumbKey = "";
     private string? _cachedThumbDataUrl;
+    private string _lastPositionKey = "";
+    private long _lastTimelineStampMs;
 
     public async Task<MediaSnapshot> GetSnapshotAsync()
     {
@@ -47,12 +49,17 @@ public sealed class MediaSessionService
 
             double durationSec = 0;
             double positionSec = 0;
+            long smtcUpdatedMs = 0;
             if (timeline is not null)
             {
                 durationSec = Math.Max(0, (timeline.EndTime - timeline.StartTime).TotalSeconds);
                 if (durationSec > 0)
                 {
                     positionSec = Math.Clamp((timeline.Position - timeline.StartTime).TotalSeconds, 0, durationSec);
+                }
+                if (timeline.LastUpdatedTime > DateTimeOffset.MinValue)
+                {
+                    smtcUpdatedMs = timeline.LastUpdatedTime.ToUnixTimeMilliseconds();
                 }
             }
 
@@ -61,6 +68,17 @@ public sealed class MediaSessionService
             {
                 _cachedThumbKey = thumbKey;
                 _cachedThumbDataUrl = await ReadThumbnailAsync(props?.Thumbnail);
+            }
+
+            double roundedPos = Math.Round(positionSec, 1);
+            double roundedDur = Math.Round(durationSec, 1);
+            string posKey = $"{thumbKey}|{isPlaying}|{roundedPos:F1}|{roundedDur:F1}|{smtcUpdatedMs}";
+            if (posKey != _lastPositionKey)
+            {
+                _lastPositionKey = posKey;
+                _lastTimelineStampMs = smtcUpdatedMs > 0
+                    ? smtcUpdatedMs
+                    : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             }
 
             return new MediaSnapshot
@@ -72,9 +90,9 @@ public sealed class MediaSessionService
                 AppName = appName,
                 IsPlaying = isPlaying,
                 ThumbnailDataUrl = _cachedThumbDataUrl,
-                PositionSeconds = Math.Round(positionSec, 1),
-                DurationSeconds = Math.Round(durationSec, 1),
-                TimelineUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                PositionSeconds = roundedPos,
+                DurationSeconds = roundedDur,
+                TimelineUpdatedAtMs = _lastTimelineStampMs
             };
         }
         catch

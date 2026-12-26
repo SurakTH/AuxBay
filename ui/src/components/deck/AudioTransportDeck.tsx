@@ -31,7 +31,7 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
 
   useEffect(() => {
     setPosSec(media?.positionSeconds ?? 0);
-  }, [media?.positionSeconds, media?.timelineUpdatedAtMs, media?.title]);
+  }, [media?.positionSeconds, media?.timelineUpdatedAtMs, media?.title, media?.artist]);
 
   useEffect(() => {
     if (!media?.isPlaying || !media?.durationSeconds || media.durationSeconds <= 0) return;

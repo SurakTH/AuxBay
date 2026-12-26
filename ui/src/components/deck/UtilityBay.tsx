@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   IconActivity,
   IconApp,
@@ -91,6 +91,9 @@ function playGentleChime() {
     gain.connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + 0.6);
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 750);
   } catch {
     // Ignore audio context errors.
   }
@@ -155,6 +158,10 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
     return Math.max(1, state.pomodoro.longBreakMinutes) * 60;
   };
   const [secondsLeft, setSecondsLeft] = useState(() => getTimerTotal('focus'));
+  const soundEnabledRef = useRef(state.pomodoro.soundEnabled);
+  const updateStateRef = useRef(onUpdateState);
+  soundEnabledRef.current = state.pomodoro.soundEnabled;
+  updateStateRef.current = onUpdateState;
 
   useEffect(() => {
     if (!timerRunning) {
@@ -173,9 +180,9 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           setTimerRunning(false);
-          if (state.pomodoro.soundEnabled) playGentleChime();
+          if (soundEnabledRef.current) playGentleChime();
           if (timerMode === 'focus') {
-            onUpdateState((p) => ({
+            updateStateRef.current((p) => ({
               ...p,
               pomodoro: { ...p.pomodoro, completedSessions: p.pomodoro.completedSessions + 1 },
             }));
@@ -186,7 +193,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, timerMode, state.pomodoro, onUpdateState]);
+  }, [timerRunning, timerMode]);
 
   // Keyboard shortcuts 1-5 to switch/toggle Utility Dock drawer (disabled inside Calculator!)
   useEffect(() => {
@@ -274,6 +281,7 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
         <div className="dock-mode-row">
           {safeModes.map((m) => {
             const active = drawerOpen && activeTab === m.id;
+            const showTimerLive = m.id === 'timer' && timerRunning && !active;
             return (
               <button
                 key={m.id}
@@ -281,9 +289,9 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
                 className={`dock-key${active ? ' active' : ''}`}
                 onClick={() => handleModeClick(m.id)}
               >
-                <span className={`led-pip${active ? ' on' : ''}`} style={{ width: 5, height: 5 }} />
+                <span className={`led-pip${active || showTimerLive ? ' on' : ''}`} style={{ width: 5, height: 5 }} />
                 <span className="mode-idx">{m.code}</span>
-                <span>{m.label}</span>
+                <span>{showTimerLive ? `${timerMin}:${timerSec}` : m.label}</span>
               </button>
             );
           })}

@@ -11,6 +11,7 @@ namespace AuxBay.App.Services;
 public sealed class PingMonitorService
 {
     private const int MaxSamples = 40;
+    private readonly object _lock = new();
     private readonly List<double> _history = new();
     private readonly List<bool> _results = new();
     private string _currentHost = "1.1.1.1";
@@ -19,17 +20,25 @@ public sealed class PingMonitorService
     {
         string trimmed = (host ?? "").Trim();
         if (string.IsNullOrWhiteSpace(trimmed)) return;
-        if (!trimmed.Equals(_currentHost, StringComparison.OrdinalIgnoreCase))
+        lock (_lock)
         {
-            _currentHost = trimmed;
-            _history.Clear();
-            _results.Clear();
+            if (!trimmed.Equals(_currentHost, StringComparison.OrdinalIgnoreCase))
+            {
+                _currentHost = trimmed;
+                _history.Clear();
+                _results.Clear();
+            }
         }
     }
 
     public async Task<PingSnapshot> SampleAsync()
     {
-        string host = _currentHost;
+        string host;
+        lock (_lock)
+        {
+            host = _currentHost;
+        }
+
         double? rtt = null;
         bool ok = false;
 
@@ -48,13 +57,27 @@ public sealed class PingMonitorService
             ok = false;
         }
 
-        _results.Add(ok);
-        if (_results.Count > MaxSamples) _results.RemoveAt(0);
+        lock (_lock)
+        {
+            // Discard stale reply if host was switched while SendPingAsync was in flight.
+            if (!host.Equals(_currentHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return BuildSnapshotLocked(_currentHost, null, false);
+            }
 
-        _history.Add(rtt ?? 0);
-        if (_history.Count > MaxSamples) _history.RemoveAt(0);
+            _results.Add(ok);
+            if (_results.Count > MaxSamples) _results.RemoveAt(0);
 
-        var valid = _history.Where((_, i) => _results[i]).ToList();
+            _history.Add(rtt ?? 0);
+            if (_history.Count > MaxSamples) _history.RemoveAt(0);
+
+            return BuildSnapshotLocked(host, rtt, ok);
+        }
+    }
+
+    private PingSnapshot BuildSnapshotLocked(string host, double? rtt, bool ok)
+    {
+        var valid = _history.Where((_, i) => i < _results.Count && _results[i]).ToList();
         double avg = valid.Count > 0 ? Math.Round(valid.Average(), 1) : 0;
         double jitter = 0;
         if (valid.Count >= 2)

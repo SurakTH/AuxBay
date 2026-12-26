@@ -178,7 +178,7 @@ public sealed class StateStore
         WeatherLat = 13.7563,
         WeatherLon = 100.5018,
         PingHost = "1.1.1.1",
-        NotesText = "Welcome to AuxBay.\nUse Customize in the top bar to reorder or resize cards.",
+        NotesText = "AuxBay scratchpad.\nAuto-saved locally — press keys 1–5 to toggle Utility Dock modules.",
         Todos = new List<TodoItem>
         {
             new() { Id = "todo-1", Text = "Move AuxBay to secondary monitor", Done = false },

@@ -51,43 +51,15 @@ public partial class MainWindow : Window
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X; public int Y; }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MINMAXINFO
-    {
-        public POINT ptReserved;
-        public POINT ptMaxSize;
-        public POINT ptMaxPosition;
-        public POINT ptMinTrackSize;
-        public POINT ptMaxTrackSize;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-    private struct MONITORINFO
-    {
-        public int cbSize;
-        public RECT rcMonitor;
-        public RECT rcWork;
-        public int dwFlags;
-    }
-
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(
         IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int dwFlags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(POINT pt, int dwFlags);
 
     [DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr handle);
@@ -111,6 +83,7 @@ public partial class MainWindow : Window
 
     private AppState _state;
     private NotifyIcon? _trayIcon;
+    private Icon? _trayIconObj;
     private IntPtr _trayIconHandle;
     private HwndSource? _hwndSource;
     private bool _exiting;
@@ -123,7 +96,7 @@ public partial class MainWindow : Window
     private bool _ecoManualOverride;
     private bool _autoEcoTriggered;
 
-    private string _lastMediaJson = "";
+    private string _lastMediaKey = "";
     private string _lastAudioJson = "";
     private DateTimeOffset _lastWeatherFetch = DateTimeOffset.MinValue;
 
@@ -133,6 +106,7 @@ public partial class MainWindow : Window
 
         _state = _stateStore.Load();
         _state.AutoStart = AutoStartService.IsEnabled();
+        _state.DimMode = "normal"; // Always start visible; never trap launch in OLED blackout mode.
         _isFullscreen = _state.IsFullscreen;
         Topmost = _state.IsTopmost;
 
@@ -455,8 +429,9 @@ public partial class MainWindow : Window
             {
                 var screen = screens[Math.Clamp(_currentMonitorIndex, 0, screens.Length - 1)];
                 var hwnd = new WindowInteropHelper(this).Handle;
-                int w = (int)Math.Min(Math.Max(460, _state.WindowWidth), screen.WorkingArea.Width - 40);
-                int h = (int)Math.Min(Math.Max(520, _state.WindowHeight), screen.WorkingArea.Height - 40);
+                double dpiScale = GetScreenDpiScalePercent(screen) / 100.0;
+                int w = Math.Min((int)Math.Round(Math.Max(460, _state.WindowWidth) * dpiScale), screen.WorkingArea.Width - 40);
+                int h = Math.Min((int)Math.Round(Math.Max(520, _state.WindowHeight) * dpiScale), screen.WorkingArea.Height - 40);
                 int x = screen.WorkingArea.X + (screen.WorkingArea.Width - w) / 2;
                 int y = screen.WorkingArea.Y + (screen.WorkingArea.Height - h) / 2;
                 if (hwnd != IntPtr.Zero)
@@ -610,7 +585,7 @@ public partial class MainWindow : Window
 
     private void UpdateAlertBadge(AlertSnapshot alerts)
     {
-        bool active = alerts.GpuThermalAlert || alerts.RamHighAlert;
+        bool active = alerts.GpuThermalAlert || alerts.CpuThermalAlert || alerts.RamHighAlert;
         if (active && alerts.ActiveMessages.Count > 0)
         {
             AlertText.Text = alerts.ActiveMessages[0].ToUpperInvariant();
@@ -704,7 +679,7 @@ public partial class MainWindow : Window
                 {
                     core.NavigateToString(
                         "<html><body style='background:#0D0E10;color:#EFECE6;font-family:Segoe UI,sans-serif;padding:40px;'>" +
-                        "<h2>AuxBay MK-II UI bundle not found</h2>" +
+                        "<h2>AuxBay MK-III UI bundle not found</h2>" +
                         "<p>Run <code>scripts\\build.ps1</code> to build and copy the UI into <code>wwwroot</code>.</p>" +
                         "</body></html>");
                 }
@@ -716,7 +691,7 @@ public partial class MainWindow : Window
         {
             System.Windows.MessageBox.Show(
                 $"Failed to initialize WebView2 runtime.\n\n{ex.Message}",
-                "AuxBay MK-II",
+                "AuxBay MK-III",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
@@ -805,6 +780,9 @@ public partial class MainWindow : Window
         }
     }
 
+    private static string BuildMediaKey(MediaSnapshot m)
+        => $"{m.HasSession}|{m.AppName}|{m.Title}|{m.Artist}|{m.Album}|{m.IsPlaying}|{m.PositionSeconds:F1}|{m.DurationSeconds:F1}|{m.TimelineUpdatedAtMs}|{m.ThumbnailDataUrl?.Length ?? 0}";
+
     private async Task MediaAndAudioLoopAsync(CancellationToken ct)
     {
         await Task.Delay(400, ct);
@@ -814,10 +792,10 @@ public partial class MainWindow : Window
             try
             {
                 var media = await _mediaService.GetSnapshotAsync();
-                string mediaJson = JsonSerializer.Serialize(media, JsonOptions);
-                if (mediaJson != _lastMediaJson)
+                string mediaKey = BuildMediaKey(media);
+                if (mediaKey != _lastMediaKey)
                 {
-                    _lastMediaJson = mediaJson;
+                    _lastMediaKey = mediaKey;
                     PostMessage("media", media);
                 }
 
@@ -890,6 +868,8 @@ public partial class MainWindow : Window
                             updated.WindowMaximized = _state.WindowMaximized;
                             updated.WindowWidth = _state.WindowWidth;
                             updated.WindowHeight = _state.WindowHeight;
+                            updated.AutoStart = _state.AutoStart;
+                            updated.DimMode = _state.DimMode;
                             _state = updated;
                             _stateStore.Save(_state);
 
@@ -952,7 +932,7 @@ public partial class MainWindow : Window
                         await _mediaService.ExecuteCommandAsync(cmdEl.GetString() ?? "");
                         await Task.Delay(120);
                         var media = await _mediaService.GetSnapshotAsync();
-                        _lastMediaJson = JsonSerializer.Serialize(media, JsonOptions);
+                        _lastMediaKey = BuildMediaKey(media);
                         PostMessage("media", media);
                     }
                     break;
@@ -1030,7 +1010,6 @@ public partial class MainWindow : Window
                         payload.TryGetProperty("volume", out var appVolEl))
                     {
                         _audioService.SetAppVolume(pidEl.GetInt32(), appVolEl.GetInt32());
-                        PostMessage("audio:mixer", _audioService.GetMixerSnapshot());
                     }
                     break;
 
@@ -1116,12 +1095,12 @@ public partial class MainWindow : Window
 
     private void RestartAsAdmin()
     {
+        var app = (App)System.Windows.Application.Current;
         try
         {
             string? exe = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exe)) return;
 
-            var app = (App)System.Windows.Application.Current;
             app.ReleaseSingleInstanceMutex();
 
             Process.Start(new ProcessStartInfo(exe)
@@ -1135,10 +1114,12 @@ public partial class MainWindow : Window
         }
         catch (Win32Exception)
         {
+            app.TryReacquireSingleInstanceMutex();
             PostMessage("toast", new { kind = "error", message = "Administrator elevation cancelled." });
         }
         catch (Exception ex)
         {
+            app.TryReacquireSingleInstanceMutex();
             PostMessage("toast", new { kind = "error", message = $"Restart failed: {ex.Message}" });
         }
     }
@@ -1200,11 +1181,12 @@ public partial class MainWindow : Window
         var audio = _audioService.GetSnapshot();
         _lastAudioJson = JsonSerializer.Serialize(audio, JsonOptions);
         PostMessage("audio", audio);
+        PostMessage("clipboard:history", _clipboardHistory.GetEntries());
 
         _ = Task.Run(async () =>
         {
             var media = await _mediaService.GetSnapshotAsync();
-            _lastMediaJson = JsonSerializer.Serialize(media, JsonOptions);
+            _lastMediaKey = BuildMediaKey(media);
             PostMessage("media", media);
         });
 
@@ -1281,7 +1263,7 @@ public partial class MainWindow : Window
 
     private void SetupTrayIcon()
     {
-        var icon = CreateTrayIcon();
+        _trayIconObj = CreateTrayIcon();
         var menu = new ContextMenuStrip();
         menu.Items.Add("Show / Hide", null, (_, _) => Dispatcher.Invoke(ToggleVisibility));
         menu.Items.Add("Next Monitor", null, (_, _) => Dispatcher.Invoke(() =>
@@ -1302,8 +1284,8 @@ public partial class MainWindow : Window
 
         _trayIcon = new NotifyIcon
         {
-            Icon = icon,
-            Text = "AuxBay MK-II",
+            Icon = _trayIconObj,
+            Text = "AuxBay MK-III",
             Visible = true,
             ContextMenuStrip = menu
         };
@@ -1421,6 +1403,8 @@ public partial class MainWindow : Window
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
         }
+        _trayIconObj?.Dispose();
+        _trayIconObj = null;
         if (_trayIconHandle != IntPtr.Zero)
         {
             DestroyIcon(_trayIconHandle);

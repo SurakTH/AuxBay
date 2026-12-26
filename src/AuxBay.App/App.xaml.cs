@@ -46,6 +46,26 @@ public partial class App : System.Windows.Application
         _singleInstanceMutex = null;
     }
 
+    public bool TryReacquireSingleInstanceMutex()
+    {
+        if (_singleInstanceMutex is not null) return true;
+        try
+        {
+            _singleInstanceMutex = new Mutex(true, @"Local\AuxBay_SingleInstance", out bool createdNew);
+            if (!createdNew)
+            {
+                _singleInstanceMutex.Dispose();
+                _singleInstanceMutex = null;
+                return false;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _singleInstanceMutex?.Dispose();

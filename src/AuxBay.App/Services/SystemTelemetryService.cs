@@ -27,6 +27,7 @@ public sealed class SystemTelemetryService : IDisposable
     private long _prevNetBytesRecv;
     private long _prevNetBytesSent;
     private long _prevNetTicks;
+    private string _prevNetAdapterId = "";
     private string _cachedAdapterName = "Offline";
     private long _cachedLinkSpeedMbps;
 
@@ -323,14 +324,16 @@ public sealed class SystemTelemetryService : IDisposable
     {
         dlPerSec = 0;
         ulPerSec = 0;
-        long totalRecv = 0;
-        long totalSent = 0;
+        long selectedRecv = 0;
+        long selectedSent = 0;
+        string bestId = "";
         string bestName = "Offline";
         long bestSpeed = 0;
-        long bestTraffic = -1;
+        long bestScore = -1;
 
         try
         {
+            // Select the single primary active NIC to avoid double-counting Hyper-V/WSL vSwitch bridges.
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (nic.OperationalStatus != OperationalStatus.Up)
@@ -340,15 +343,29 @@ public sealed class SystemTelemetryService : IDisposable
                     continue;
 
                 var stats = nic.GetIPStatistics();
-                totalRecv += stats.BytesReceived;
-                totalSent += stats.BytesSent;
-
                 long traffic = stats.BytesReceived + stats.BytesSent;
-                if (traffic > bestTraffic)
+                if (traffic <= 0 && bestScore >= 0) continue;
+
+                // Prefer real hardware NICs over virtual/WSL/Docker adapters when both carry traffic.
+                bool isVirtual = nic.Name.Contains("vEthernet", StringComparison.OrdinalIgnoreCase)
+                    || nic.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
+                    || nic.Description.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase)
+                    || nic.Description.Contains("WSL", StringComparison.OrdinalIgnoreCase);
+
+                long score = traffic;
+                if (!isVirtual && traffic > 0)
                 {
-                    bestTraffic = traffic;
+                    score += 1_000_000_000_000L;
+                }
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestId = nic.Id;
                     bestName = nic.Name;
                     bestSpeed = nic.Speed > 0 ? nic.Speed / 1_000_000 : 0;
+                    selectedRecv = stats.BytesReceived;
+                    selectedSent = stats.BytesSent;
                 }
             }
         }
@@ -359,20 +376,21 @@ public sealed class SystemTelemetryService : IDisposable
         }
 
         long nowTicks = Stopwatch.GetTimestamp();
-        if (_prevNetTicks > 0)
+        if (_prevNetTicks > 0 && bestId == _prevNetAdapterId && !string.IsNullOrEmpty(bestId))
         {
             double elapsedSec = (nowTicks - _prevNetTicks) / (double)Stopwatch.Frequency;
             if (elapsedSec > 0.05)
             {
-                long recvDelta = totalRecv - _prevNetBytesRecv;
-                long sentDelta = totalSent - _prevNetBytesSent;
+                long recvDelta = selectedRecv - _prevNetBytesRecv;
+                long sentDelta = selectedSent - _prevNetBytesSent;
                 dlPerSec = recvDelta >= 0 ? Math.Round(recvDelta / elapsedSec, 0) : 0;
                 ulPerSec = sentDelta >= 0 ? Math.Round(sentDelta / elapsedSec, 0) : 0;
             }
         }
 
-        _prevNetBytesRecv = totalRecv;
-        _prevNetBytesSent = totalSent;
+        _prevNetAdapterId = bestId;
+        _prevNetBytesRecv = selectedRecv;
+        _prevNetBytesSent = selectedSent;
         _prevNetTicks = nowTicks;
         _cachedAdapterName = bestName;
         _cachedLinkSpeedMbps = bestSpeed;

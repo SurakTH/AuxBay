@@ -42,7 +42,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         <div className="drawer-header">
           <span className="silkscreen">
             <span className="led-pip on" />
-            <strong>SYSTEM CONFIG // MK-II</strong>
+            <strong>SYSTEM CONFIG // MK-III</strong>
           </span>
           <button type="button" className="bezel-chip" style={{ height: 26 }} onClick={onClose} aria-label="Close settings">
             <IconClose size={13} />

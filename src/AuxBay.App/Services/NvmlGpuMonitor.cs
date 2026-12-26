@@ -18,6 +18,7 @@ public sealed class NvmlGpuMonitor : IDisposable
     private IntPtr _deviceHandle;
     private string _cachedName = "NVIDIA GPU";
     private bool _nvmlFailed;
+    private bool _smiFailed;
     private bool _disposed;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -88,7 +89,17 @@ public sealed class NvmlGpuMonitor : IDisposable
             }
         }
 
-        return ReadFromNvidiaSmiFallback();
+        if (_smiFailed)
+        {
+            return new GpuSnapshot { Available = false, Source = "none" };
+        }
+
+        var fallback = ReadFromNvidiaSmiFallback();
+        if (!fallback.Available)
+        {
+            _smiFailed = true;
+        }
+        return fallback;
     }
 
     private void TryInitNvml()
