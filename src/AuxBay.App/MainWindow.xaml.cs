@@ -16,6 +16,7 @@ using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using AuxBay.App.Models;
 using AuxBay.App.Services;
 using Microsoft.Web.WebView2.Core;
@@ -47,6 +48,8 @@ public partial class MainWindow : Window
 
     private static readonly Geometry MaximizeGeo = Geometry.Parse("M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z");
     private static readonly Geometry RestoreGeo = Geometry.Parse("M 0.5,2.5 H 7.5 V 9.5 H 0.5 Z M 2.5,2.5 V 0.5 H 9.5 V 7.5 H 7.5");
+    private static readonly Geometry FullscreenEnterGeo = Geometry.Parse("M 2.5,6 V 2.5 H 6 M 10,2.5 H 13.5 V 6 M 13.5,10 V 13.5 H 10 M 6,13.5 H 2.5 V 10");
+    private static readonly Geometry FullscreenExitGeo = Geometry.Parse("M 6,2.5 V 6 H 2.5 M 13.5,6 H 10 V 2.5 M 10,13.5 V 10 H 13.5 M 2.5,10 H 6 V 13.5");
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X; public int Y; }
@@ -98,6 +101,7 @@ public partial class MainWindow : Window
 
     private string _lastMediaKey = "";
     private string _lastAudioJson = "";
+    private string _lastMixerJson = "";
     private DateTimeOffset _lastWeatherFetch = DateTimeOffset.MinValue;
 
     public MainWindow()
@@ -531,16 +535,19 @@ public partial class MainWindow : Window
 
         PinButton.BorderBrush = Topmost ? accent : dimBorder;
         PinButton.Foreground = Topmost ? accent : dimText;
+        PinButton.ToolTip = Topmost ? "Always on top: ON" : "Always on top: OFF";
 
         string dimMode = _state.DimMode ?? "normal";
-        DimButton.Content = dimMode switch
-        {
-            "dim" => "DIM 45%",
-            "oled" => "OLED",
-            _ => "DIM"
-        };
         DimButton.BorderBrush = dimMode != "normal" ? accent : dimBorder;
         DimButton.Foreground = dimMode != "normal" ? accent : dimText;
+        DimButton.ToolTip = dimMode switch
+        {
+            "dim" => "Brightness: Dim 45% (click for OLED Night Clock)",
+            "oled" => "Brightness: OLED Night Clock (click for Normal)",
+            _ => "Brightness: Normal (click for Dim 45% / OLED Night Clock)"
+        };
+        DimPip.Fill = accent;
+        DimPip.Visibility = dimMode != "normal" ? Visibility.Visible : Visibility.Collapsed;
         TopBezel.Opacity = dimMode switch
         {
             "dim" => 0.62,
@@ -550,6 +557,8 @@ public partial class MainWindow : Window
 
         FullscreenButton.BorderBrush = _isFullscreen ? accent : dimBorder;
         FullscreenButton.Foreground = _isFullscreen ? accent : dimText;
+        FullscreenButton.ToolTip = _isFullscreen ? "Exit fullscreen (F11)" : "Borderless fullscreen (F11)";
+        FullscreenIcon.Data = _isFullscreen ? FullscreenExitGeo : FullscreenEnterGeo;
     }
 
     private void UpdateMonitorButtons()
@@ -756,7 +765,8 @@ public partial class MainWindow : Window
                     _autoEcoTriggered,
                     _state.GpuTempAlertC,
                     _state.RamUsageAlertPct,
-                    _state.CpuTempAlertC);
+                    _state.CpuTempAlertC,
+                    _state.SelectedNetworkAdapter);
 
                 _ = Dispatcher.BeginInvoke(() => UpdateAlertBadge(snapshot.Alerts));
                 PostMessage("telemetry", snapshot);
@@ -786,6 +796,7 @@ public partial class MainWindow : Window
     private async Task MediaAndAudioLoopAsync(CancellationToken ct)
     {
         await Task.Delay(400, ct);
+        int mixerTick = 0;
 
         while (!ct.IsCancellationRequested)
         {
@@ -806,6 +817,18 @@ public partial class MainWindow : Window
                     _lastAudioJson = audioJson;
                     PostMessage("audio", audio);
                 }
+
+                if (mixerTick % 3 == 0)
+                {
+                    var mixer = _audioService.GetMixerSnapshot();
+                    string mixerJson = JsonSerializer.Serialize(mixer, JsonOptions);
+                    if (mixerJson != _lastMixerJson)
+                    {
+                        _lastMixerJson = mixerJson;
+                        PostMessage("audio:mixer", mixer);
+                    }
+                }
+                mixerTick++;
 
                 bool ecoActive = _ecoManualOverride || _autoEcoTriggered;
                 await Task.Delay(ecoActive ? 2500 : 1000, ct);
@@ -1079,6 +1102,10 @@ public partial class MainWindow : Window
                     PostMessage("clipboard:history", _clipboardHistory.GetEntries());
                     break;
 
+                case "clipboard:readImage":
+                    ReadClipboardImageToWebView();
+                    break;
+
                 case "ui:setDimMode":
                     if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("mode", out var dmEl))
                     {
@@ -1148,6 +1175,43 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ReadClipboardImageToWebView()
+    {
+        try
+        {
+            if (!System.Windows.Clipboard.ContainsImage())
+            {
+                PostMessage("clipboard:image", new { hasImage = false, error = "No image in Windows clipboard." });
+                return;
+            }
+
+            var bmp = System.Windows.Clipboard.GetImage();
+            if (bmp is null)
+            {
+                PostMessage("clipboard:image", new { hasImage = false, error = "Could not read clipboard bitmap." });
+                return;
+            }
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+
+            if (ms.Length > 8_000_000)
+            {
+                PostMessage("clipboard:image", new { hasImage = false, error = "Clipboard image exceeds 8 MB limit." });
+                return;
+            }
+
+            string dataUrl = $"data:image/png;base64,{Convert.ToBase64String(ms.ToArray())}";
+            PostMessage("clipboard:image", new { hasImage = true, dataUrl });
+        }
+        catch (Exception ex)
+        {
+            PostMessage("clipboard:image", new { hasImage = false, error = ex.Message });
+        }
+    }
+
     private void LaunchTarget(string target)
     {
         if (string.IsNullOrWhiteSpace(target)) return;
@@ -1175,12 +1239,18 @@ public partial class MainWindow : Window
             _autoEcoTriggered,
             _state.GpuTempAlertC,
             _state.RamUsageAlertPct,
-            _state.CpuTempAlertC);
+            _state.CpuTempAlertC,
+            _state.SelectedNetworkAdapter);
         PostMessage("telemetry", snap);
 
         var audio = _audioService.GetSnapshot();
         _lastAudioJson = JsonSerializer.Serialize(audio, JsonOptions);
         PostMessage("audio", audio);
+
+        var mixer = _audioService.GetMixerSnapshot();
+        _lastMixerJson = JsonSerializer.Serialize(mixer, JsonOptions);
+        PostMessage("audio:mixer", mixer);
+
         PostMessage("clipboard:history", _clipboardHistory.GetEntries());
 
         _ = Task.Run(async () =>

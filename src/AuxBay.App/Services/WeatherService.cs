@@ -28,33 +28,17 @@ public sealed class WeatherService
         {
             string latStr = lat.ToString("F4", CultureInfo.InvariantCulture);
             string lonStr = lon.ToString("F4", CultureInfo.InvariantCulture);
-            string url = $"https://api.open-meteo.com/v1/forecast?latitude={latStr}&longitude={lonStr}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto";
+            string url = $"https://api.open-meteo.com/v1/forecast?latitude={latStr}&longitude={lonStr}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&forecast_hours=13&timezone=auto";
 
             using var resp = await Http.GetAsync(url);
             resp.EnsureSuccessStatusCode();
             string json = await resp.Content.ReadAsStringAsync();
 
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("current", out var current))
+            var snapshot = ParseForecastJson(json, cityName, lat, lon);
+            if (!snapshot.Available)
             {
-                return BuildError(cityName, lat, lon, "Unexpected response format");
+                return snapshot;
             }
-
-            int code = current.TryGetProperty("weather_code", out var cEl) ? cEl.GetInt32() : 0;
-            var snapshot = new WeatherSnapshot
-            {
-                Available = true,
-                LocationName = cityName,
-                Latitude = lat,
-                Longitude = lon,
-                TemperatureC = Math.Round(current.TryGetProperty("temperature_2m", out var tEl) ? tEl.GetDouble() : 0, 1),
-                FeelsLikeC = Math.Round(current.TryGetProperty("apparent_temperature", out var fEl) ? fEl.GetDouble() : 0, 1),
-                HumidityPercent = current.TryGetProperty("relative_humidity_2m", out var hEl) ? hEl.GetInt32() : 0,
-                WindKph = Math.Round(current.TryGetProperty("wind_speed_10m", out var wEl) ? wEl.GetDouble() : 0, 1),
-                WeatherCode = code,
-                ConditionLabel = MapWeatherCode(code),
-                UpdatedAtIso = DateTimeOffset.Now.ToString("HH:mm")
-            };
 
             _cached = snapshot;
             _cachedAt = DateTimeOffset.UtcNow;
@@ -69,6 +53,76 @@ public sealed class WeatherService
             }
             return BuildError(cityName, lat, lon, ex.Message);
         }
+    }
+
+    public static WeatherSnapshot ParseForecastJson(string json, string cityName, double lat, double lon)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("current", out var current))
+        {
+            return BuildError(cityName, lat, lon, "Unexpected response format");
+        }
+
+        int code = current.TryGetProperty("weather_code", out var cEl) && cEl.ValueKind == JsonValueKind.Number ? cEl.GetInt32() : 0;
+        var snapshot = new WeatherSnapshot
+        {
+            Available = true,
+            LocationName = cityName,
+            Latitude = lat,
+            Longitude = lon,
+            TemperatureC = Math.Round(current.TryGetProperty("temperature_2m", out var tEl) && tEl.ValueKind == JsonValueKind.Number ? tEl.GetDouble() : 0, 1),
+            FeelsLikeC = Math.Round(current.TryGetProperty("apparent_temperature", out var fEl) && fEl.ValueKind == JsonValueKind.Number ? fEl.GetDouble() : 0, 1),
+            HumidityPercent = current.TryGetProperty("relative_humidity_2m", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt32() : 0,
+            WindKph = Math.Round(current.TryGetProperty("wind_speed_10m", out var wEl) && wEl.ValueKind == JsonValueKind.Number ? wEl.GetDouble() : 0, 1),
+            WeatherCode = code,
+            ConditionLabel = MapWeatherCode(code),
+            UpdatedAtIso = DateTimeOffset.Now.ToString("HH:mm")
+        };
+
+        if (doc.RootElement.TryGetProperty("daily", out var daily) && daily.ValueKind == JsonValueKind.Object)
+        {
+            if (daily.TryGetProperty("temperature_2m_max", out var maxArr) && maxArr.ValueKind == JsonValueKind.Array && maxArr.GetArrayLength() > 0 && maxArr[0].ValueKind == JsonValueKind.Number)
+                snapshot.HighTempC = Math.Round(maxArr[0].GetDouble(), 1);
+            if (daily.TryGetProperty("temperature_2m_min", out var minArr) && minArr.ValueKind == JsonValueKind.Array && minArr.GetArrayLength() > 0 && minArr[0].ValueKind == JsonValueKind.Number)
+                snapshot.LowTempC = Math.Round(minArr[0].GetDouble(), 1);
+            if (daily.TryGetProperty("precipitation_probability_max", out var rainArr) && rainArr.ValueKind == JsonValueKind.Array && rainArr.GetArrayLength() > 0 && rainArr[0].ValueKind == JsonValueKind.Number)
+                snapshot.RainChancePercent = rainArr[0].GetInt32();
+        }
+
+        if (doc.RootElement.TryGetProperty("hourly", out var hourly) && hourly.ValueKind == JsonValueKind.Object &&
+            hourly.TryGetProperty("time", out var timeArr) && timeArr.ValueKind == JsonValueKind.Array &&
+            hourly.TryGetProperty("temperature_2m", out var tempArr) && tempArr.ValueKind == JsonValueKind.Array)
+        {
+            bool hasRain = hourly.TryGetProperty("precipitation_probability", out var hRainArr) && hRainArr.ValueKind == JsonValueKind.Array;
+            bool hasCode = hourly.TryGetProperty("weather_code", out var hCodeArr) && hCodeArr.ValueKind == JsonValueKind.Array;
+
+            int count = Math.Min(timeArr.GetArrayLength(), tempArr.GetArrayLength());
+            int[] offsets = count >= 13 ? new[] { 3, 6, 9, 12 } : new[] { 1, 2, 3, 4 };
+
+            foreach (int idx in offsets)
+            {
+                if (idx >= count) break;
+                string rawTime = timeArr[idx].GetString() ?? "";
+                string label = rawTime.Length >= 13 ? $"{rawTime.Substring(11, 2)}H" : rawTime;
+                double tempVal = tempArr[idx].ValueKind == JsonValueKind.Number ? Math.Round(tempArr[idx].GetDouble(), 1) : 0;
+                int rainVal = hasRain && idx < hRainArr.GetArrayLength() && hRainArr[idx].ValueKind == JsonValueKind.Number
+                    ? hRainArr[idx].GetInt32()
+                    : 0;
+                int codeVal = hasCode && idx < hCodeArr.GetArrayLength() && hCodeArr[idx].ValueKind == JsonValueKind.Number
+                    ? hCodeArr[idx].GetInt32()
+                    : 0;
+
+                snapshot.Hourly.Add(new WeatherHourlySlot
+                {
+                    TimeLabel = label,
+                    TemperatureC = tempVal,
+                    RainChancePercent = rainVal,
+                    WeatherCode = codeVal
+                });
+            }
+        }
+
+        return snapshot;
     }
 
     public async Task<List<CitySearchResult>> SearchCitiesAsync(string query)

@@ -229,4 +229,114 @@ public class TelemetryAndStateTests
             Assert.InRange(s.LossPercent, 0, 100);
         });
     }
+
+    [Fact]
+    public void WeatherService_ParsesDailyHiLoAndHourlyForecast()
+    {
+        const string sampleJson = """
+        {
+          "current": {
+            "temperature_2m": 27.4,
+            "relative_humidity_2m": 48,
+            "apparent_temperature": 28.1,
+            "weather_code": 2,
+            "wind_speed_10m": 12.3
+          },
+          "daily": {
+            "temperature_2m_max": [33.6],
+            "temperature_2m_min": [24.2],
+            "precipitation_probability_max": [35]
+          },
+          "hourly": {
+            "time": [
+              "2026-12-26T00:00","2026-12-26T01:00","2026-12-26T02:00","2026-12-26T03:00",
+              "2026-12-26T04:00","2026-12-26T05:00","2026-12-26T06:00","2026-12-26T07:00",
+              "2026-12-26T08:00","2026-12-26T09:00","2026-12-26T10:00","2026-12-26T11:00",
+              "2026-12-26T12:00"
+            ],
+            "temperature_2m": [27.0,26.5,26.0,25.4,25.0,24.8,25.2,26.1,27.5,29.3,30.8,32.0,33.1],
+            "precipitation_probability": [0,5,10,15,10,5,0,0,10,20,25,30,35],
+            "weather_code": [2,2,2,1,1,1,0,0,1,2,2,3,2]
+          }
+        }
+        """;
+
+        var snap = WeatherService.ParseForecastJson(sampleJson, "Tokyo", 35.6762, 139.6503);
+
+        Assert.True(snap.Available);
+        Assert.Equal(27.4, snap.TemperatureC);
+        Assert.Equal(33.6, snap.HighTempC);
+        Assert.Equal(24.2, snap.LowTempC);
+        Assert.Equal(35, snap.RainChancePercent);
+        Assert.Equal(4, snap.Hourly.Count);
+        Assert.Equal("03H", snap.Hourly[0].TimeLabel);
+        Assert.Equal(25.4, snap.Hourly[0].TemperatureC);
+        Assert.Equal(15, snap.Hourly[0].RainChancePercent);
+        Assert.Equal("12H", snap.Hourly[3].TimeLabel);
+        Assert.Equal(33.1, snap.Hourly[3].TemperatureC);
+    }
+
+    [Fact]
+    public void StateStore_PersistsGraphModeAlbumAspectNetworkAndQrTab()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"auxbay-test-prefs-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string path = Path.Combine(tempDir, "state.json");
+
+        try
+        {
+            var store = new StateStore(path);
+            var s = store.Load();
+            s.GraphMode = "cpuCores";
+            s.AlbumArtAspect = "16:9";
+            s.SelectedNetworkAdapter = "nic-eth-1";
+            s.ActiveUtilityTab = "qr";
+            store.Save(s);
+
+            var reloaded = store.Load();
+            Assert.Equal("cpuCores", reloaded.GraphMode);
+            Assert.Equal("16:9", reloaded.AlbumArtAspect);
+            Assert.Equal("nic-eth-1", reloaded.SelectedNetworkAdapter);
+            Assert.Equal("qr", reloaded.ActiveUtilityTab);
+
+            // Invalid values sanitize cleanly back to safe defaults.
+            reloaded.GraphMode = "invalid";
+            reloaded.AlbumArtAspect = "4:3";
+            reloaded.SelectedNetworkAdapter = "";
+            store.Save(reloaded);
+
+            var sanitized = store.Load();
+            Assert.Equal("dual", sanitized.GraphMode);
+            Assert.Equal("auto", sanitized.AlbumArtAspect);
+            Assert.Equal("auto", sanitized.SelectedNetworkAdapter);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void CpuTemperatureService_ParsesHwinfoGadgetRegistryValues()
+    {
+        var values = new Dictionary<string, string>
+        {
+            ["Label0"] = "Total CPU Usage",
+            ["Value0"] = "18.5 %",
+            ["ValueRaw0"] = "18.5",
+            ["Label1"] = "Core Max",
+            ["Value1"] = "43.0 °C",
+            ["ValueRaw1"] = "43.0",
+            ["Label2"] = "CPU Package",
+            ["Value2"] = "41.5 °C",
+            ["ValueRaw2"] = "41.5",
+        };
+
+        double? parsed = CpuTemperatureService.ParseHwinfoGadgetValues(values);
+        Assert.NotNull(parsed);
+        Assert.Equal(41.5, parsed!.Value, precision: 1);
+    }
 }

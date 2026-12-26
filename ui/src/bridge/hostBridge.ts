@@ -97,6 +97,9 @@ export function createDefaultState(): AppState {
     ramUsageAlertPct: 90,
     use24HourClock: true,
     dimMode: 'normal',
+    graphMode: 'dual',
+    albumArtAspect: 'auto',
+    selectedNetworkAdapter: 'auto',
     hiddenDockTabs: [],
     weatherCity: 'Bangkok',
     weatherLat: 13.7563,
@@ -208,6 +211,15 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
     windKph: 11.2,
     weatherCode: 2,
     conditionLabel: 'Partly cloudy',
+    highTempC: 21.2,
+    lowTempC: 13.8,
+    rainChancePercent: 20,
+    hourly: [
+      { timeLabel: '12H', temperatureC: 20.4, rainChancePercent: 10, weatherCode: 1 },
+      { timeLabel: '15H', temperatureC: 21.1, rainChancePercent: 20, weatherCode: 2 },
+      { timeLabel: '18H', temperatureC: 17.8, rainChancePercent: 15, weatherCode: 2 },
+      { timeLabel: '21H', temperatureC: 15.6, rainChancePercent: 5, weatherCode: 0 },
+    ],
     updatedAtIso: '09:30',
   };
 
@@ -306,12 +318,26 @@ export function subscribeHost(handler: (msg: HostMessage) => void): () => void {
         readMbPerSec: Math.round(Math.random() * 48 * 10) / 10,
         writeMbPerSec: Math.round(Math.random() * 16 * 10) / 10,
       },
-      network: {
-        adapterName: 'Ethernet (1 GbE)',
-        downloadBytesPerSec: Math.round((0.8 + Math.random() * 4.5) * 1_000_000),
-        uploadBytesPerSec: Math.round((0.1 + Math.random() * 0.9) * 1_000_000),
-        linkSpeedMbps: 1000,
-      },
+      network: (() => {
+        const ethDl = Math.round((0.8 + Math.random() * 4.5) * 1_000_000);
+        const ethUl = Math.round((0.1 + Math.random() * 0.9) * 1_000_000);
+        const wifiDl = Math.round((0.08 + Math.random() * 0.5) * 1_000_000);
+        const wifiUl = Math.round((0.02 + Math.random() * 0.12) * 1_000_000);
+        const wslDl = Math.round(Math.random() * 45_000);
+        const wslUl = Math.round(Math.random() * 18_000);
+        return {
+          activeAdapterId: 'nic-eth',
+          adapterName: 'Ethernet (1 GbE)',
+          downloadBytesPerSec: ethDl,
+          uploadBytesPerSec: ethUl,
+          linkSpeedMbps: 1000,
+          interfaces: [
+            { id: 'nic-eth', name: 'Ethernet (1 GbE)', downloadBytesPerSec: ethDl, uploadBytesPerSec: ethUl, linkSpeedMbps: 1000, isVirtual: false },
+            { id: 'nic-wifi', name: 'Wi-Fi 6E', downloadBytesPerSec: wifiDl, uploadBytesPerSec: wifiUl, linkSpeedMbps: 1200, isVirtual: false },
+            { id: 'nic-wsl', name: 'vEthernet (WSL)', downloadBytesPerSec: wslDl, uploadBytesPerSec: wslUl, linkSpeedMbps: 10000, isVirtual: true },
+          ],
+        };
+      })(),
       processes: [
         { pid: 101, name: 'chrome', cpuPercent: 5.4, memoryMb: 1820 },
         { pid: 202, name: 'Code', cpuPercent: 3.1, memoryMb: 1120 },

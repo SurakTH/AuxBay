@@ -204,8 +204,33 @@ export const IconFile: React.FC<IconProps> = ({ size = 15, color = 'currentColor
 
 export const IconSettings: React.FC<IconProps> = ({ size = 15, color = 'currentColor' }) => (
   <svg {...strokeProps(size, color)}>
-    <rect x="3" y="3" width="10" height="10" />
-    <rect x="6.2" y="6.2" width="3.6" height="3.6" fill={color} stroke="none" />
+    <path d="M 8,1.6 V 3.3 M 8,12.7 V 14.4 M 1.6,8 H 3.3 M 12.7,8 H 14.4 M 3.5,3.5 L 4.7,4.7 M 11.3,11.3 L 12.5,12.5 M 12.5,3.5 L 11.3,4.7 M 4.7,11.3 L 3.5,12.5" />
+    <circle cx="8" cy="8" r="4" />
+    <circle cx="8" cy="8" r="1.4" fill={color} stroke="none" />
+  </svg>
+);
+
+export const IconPin: React.FC<IconProps> = ({ size = 13, color = 'currentColor' }) => (
+  <svg {...strokeProps(size, color)}>
+    <path d="M 5.5,2.5 H 10.5 L 10,6.8 L 12.5,9.2 H 3.5 L 6,6.8 Z M 8,9.2 V 14" />
+  </svg>
+);
+
+export const IconDim: React.FC<IconProps> = ({ size = 13, color = 'currentColor' }) => (
+  <svg {...strokeProps(size, color)}>
+    <path d="M 12.2,10.6 A 5.2,5.2 0 1 1 6.8,2.6 A 4.2,4.2 0 0 0 12.2,10.6 Z" />
+  </svg>
+);
+
+export const IconFullscreen: React.FC<IconProps> = ({ size = 13, color = 'currentColor' }) => (
+  <svg {...strokeProps(size, color)}>
+    <path d="M 2.5,6 V 2.5 H 6 M 10,2.5 H 13.5 V 6 M 13.5,10 V 13.5 H 10 M 6,13.5 H 2.5 V 10" />
+  </svg>
+);
+
+export const IconFullscreenExit: React.FC<IconProps> = ({ size = 13, color = 'currentColor' }) => (
+  <svg {...strokeProps(size, color)}>
+    <path d="M 6,2.5 V 6 H 2.5 M 13.5,6 H 10 V 2.5 M 10,13.5 V 10 H 13.5 M 2.5,10 H 6 V 13.5" />
   </svg>
 );
 

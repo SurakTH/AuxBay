@@ -1,5 +1,7 @@
 export type AccentTheme = 'orange' | 'red' | 'cyan' | 'amber';
 export type LayoutPreset = 'balanced' | 'gaming' | 'focus';
+export type GraphMode = 'dual' | 'gpu' | 'cpuCores';
+export type AlbumArtAspect = 'auto' | '16:9' | '1:1';
 export type UtilityTab =
   | 'notes'
   | 'timer'
@@ -11,7 +13,8 @@ export type UtilityTab =
   | 'ping'
   | 'clip'
   | 'calc'
-  | 'cal';
+  | 'cal'
+  | 'qr';
 
 export type WidgetId =
   | 'gpu'
@@ -38,6 +41,8 @@ export interface CpuSnapshot {
   temperatureC?: number | null;
   temperatureSource: string;
   isAdmin: boolean;
+  hwinfoRunning?: boolean;
+  pawnIoInstalled?: boolean;
 }
 
 export interface GpuSnapshot {
@@ -77,11 +82,22 @@ export interface DiskSnapshot {
   writeMbPerSec: number;
 }
 
+export interface NetworkInterfaceSnapshot {
+  id: string;
+  name: string;
+  downloadBytesPerSec: number;
+  uploadBytesPerSec: number;
+  linkSpeedMbps: number;
+  isVirtual: boolean;
+}
+
 export interface NetworkSnapshot {
+  activeAdapterId?: string;
   adapterName: string;
   downloadBytesPerSec: number;
   uploadBytesPerSec: number;
   linkSpeedMbps: number;
+  interfaces?: NetworkInterfaceSnapshot[];
 }
 
 export interface ProcessEntry {
@@ -173,6 +189,13 @@ export interface ClipboardEntry {
   timestamp: string;
 }
 
+export interface ClipboardImageEvent {
+  seq: number;
+  hasImage: boolean;
+  dataUrl?: string;
+  error?: string;
+}
+
 export interface SnippetItem {
   id: string;
   label: string;
@@ -183,6 +206,13 @@ export interface DeadlineItem {
   id: string;
   title: string;
   dateIso: string;
+}
+
+export interface WeatherHourlySlot {
+  timeLabel: string;
+  temperatureC: number;
+  rainChancePercent: number;
+  weatherCode: number;
 }
 
 export interface WeatherSnapshot {
@@ -196,6 +226,10 @@ export interface WeatherSnapshot {
   windKph: number;
   weatherCode: number;
   conditionLabel: string;
+  highTempC?: number | null;
+  lowTempC?: number | null;
+  rainChancePercent?: number | null;
+  hourly?: WeatherHourlySlot[];
   updatedAtIso: string;
   error?: string | null;
 }
@@ -276,6 +310,9 @@ export interface AppState {
   ramUsageAlertPct: number;
   use24HourClock: boolean;
   dimMode: 'normal' | 'dim' | 'oled';
+  graphMode: GraphMode;
+  albumArtAspect: AlbumArtAspect;
+  selectedNetworkAdapter: string;
   hiddenDockTabs: UtilityTab[];
   weatherCity: string;
   weatherLat: number;

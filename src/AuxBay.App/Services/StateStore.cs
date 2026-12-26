@@ -13,7 +13,7 @@ public sealed class StateStore
     public static readonly string[] ValidUtilityTabs =
     {
         "notes", "timer", "launcher", "processes", "netdisk",
-        "mixer", "system", "ping", "clip", "calc", "cal"
+        "mixer", "system", "ping", "clip", "calc", "cal", "qr"
     };
 
     public static readonly string[] AllWidgetIds =
@@ -73,6 +73,9 @@ public sealed class StateStore
                 if (state.RamUsageAlertPct <= 0) state.RamUsageAlertPct = 90;
                 if (string.IsNullOrWhiteSpace(state.PingHost)) state.PingHost = "1.1.1.1";
                 if (state.DimMode is not ("normal" or "dim" or "oled")) state.DimMode = "normal";
+                if (state.GraphMode is not ("dual" or "gpu" or "cpuCores")) state.GraphMode = "dual";
+                if (state.AlbumArtAspect is not ("auto" or "16:9" or "1:1")) state.AlbumArtAspect = "auto";
+                if (string.IsNullOrWhiteSpace(state.SelectedNetworkAdapter)) state.SelectedNetworkAdapter = "auto";
                 state.HiddenDockTabs = (state.HiddenDockTabs ?? new List<string>())
                     .Where(t => ValidUtilityTabs.Contains(t, StringComparer.OrdinalIgnoreCase))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -173,6 +176,9 @@ public sealed class StateStore
         RamUsageAlertPct = 90,
         Use24HourClock = true,
         DimMode = "normal",
+        GraphMode = "dual",
+        AlbumArtAspect = "auto",
+        SelectedNetworkAdapter = "auto",
         HiddenDockTabs = new List<string>(),
         WeatherCity = "Bangkok",
         WeatherLat = 13.7563,

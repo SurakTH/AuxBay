@@ -29,6 +29,8 @@ public sealed class CpuSnapshot
     public double? TemperatureC { get; set; }
     public string TemperatureSource { get; set; } = "none";
     public bool IsAdmin { get; set; }
+    public bool HwinfoRunning { get; set; }
+    public bool PawnIoInstalled { get; set; }
 }
 
 public sealed class GpuSnapshot
@@ -72,12 +74,24 @@ public sealed class DiskSnapshot
     public double WriteMbPerSec { get; set; }
 }
 
+public sealed class NetworkInterfaceSnapshot
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public double DownloadBytesPerSec { get; set; }
+    public double UploadBytesPerSec { get; set; }
+    public long LinkSpeedMbps { get; set; }
+    public bool IsVirtual { get; set; }
+}
+
 public sealed class NetworkSnapshot
 {
+    public string ActiveAdapterId { get; set; } = "";
     public string AdapterName { get; set; } = "Offline";
     public double DownloadBytesPerSec { get; set; }
     public double UploadBytesPerSec { get; set; }
     public long LinkSpeedMbps { get; set; }
+    public List<NetworkInterfaceSnapshot> Interfaces { get; set; } = new();
 }
 
 public sealed class ProcessEntry
@@ -179,6 +193,14 @@ public sealed class DeadlineItem
     public string DateIso { get; set; } = "";
 }
 
+public sealed class WeatherHourlySlot
+{
+    public string TimeLabel { get; set; } = "";
+    public double TemperatureC { get; set; }
+    public int RainChancePercent { get; set; }
+    public int WeatherCode { get; set; }
+}
+
 public sealed class WeatherSnapshot
 {
     public bool Available { get; set; }
@@ -191,6 +213,10 @@ public sealed class WeatherSnapshot
     public double WindKph { get; set; }
     public int WeatherCode { get; set; }
     public string ConditionLabel { get; set; } = "Clear sky";
+    public double? HighTempC { get; set; }
+    public double? LowTempC { get; set; }
+    public int? RainChancePercent { get; set; }
+    public List<WeatherHourlySlot> Hourly { get; set; } = new();
     public string UpdatedAtIso { get; set; } = "";
     public string? Error { get; set; }
 }
@@ -279,6 +305,9 @@ public sealed class AppState
     public int RamUsageAlertPct { get; set; } = 90;
     public bool Use24HourClock { get; set; } = true;
     public string DimMode { get; set; } = "normal";
+    public string GraphMode { get; set; } = "dual";
+    public string AlbumArtAspect { get; set; } = "auto";
+    public string SelectedNetworkAdapter { get; set; } = "auto";
     public List<string> HiddenDockTabs { get; set; } = new();
     public string WeatherCity { get; set; } = "Bangkok";
     public double WeatherLat { get; set; } = 13.7563;

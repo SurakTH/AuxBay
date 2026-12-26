@@ -5,6 +5,7 @@ import type {
   AudioSnapshot,
   CitySearchResult,
   ClipboardEntry,
+  ClipboardImageEvent,
   MediaSnapshot,
   PingSnapshot,
   PowerPlanInfo,
@@ -23,7 +24,13 @@ import { ChronoWeatherDeck } from './components/deck/ChronoWeatherDeck';
 import { AudioTransportDeck } from './components/deck/AudioTransportDeck';
 import { UtilityBay } from './components/deck/UtilityBay';
 import { SettingsDrawer } from './components/SettingsDrawer';
-import { AuxBayLogoMark } from './components/icons/HardwareIcons';
+import {
+  AuxBayLogoMark,
+  IconDim,
+  IconFullscreen,
+  IconPin,
+  IconSettings,
+} from './components/icons/HardwareIcons';
 
 const MAX_HISTORY = 60;
 
@@ -38,6 +45,8 @@ export const App: React.FC = () => {
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
   const [gpuHistory, setGpuHistory] = useState<number[]>([]);
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
+  const [vramHistory, setVramHistory] = useState<number[]>([]);
+  const [perCoreHistory, setPerCoreHistory] = useState<number[][]>([]);
   const [dlHistory, setDlHistory] = useState<number[]>([]);
   const [ulHistory, setUlHistory] = useState<number[]>([]);
   const [media, setMedia] = useState<MediaSnapshot | null>(null);
@@ -46,7 +55,10 @@ export const App: React.FC = () => {
   const [powerPlans, setPowerPlans] = useState<PowerPlanInfo[]>([]);
   const [ping, setPing] = useState<PingSnapshot | null>(null);
   const [clipboardHistory, setClipboardHistory] = useState<ClipboardEntry[]>([]);
+  const [clipboardImage, setClipboardImage] = useState<ClipboardImageEvent | null>(null);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
+  const selectedNetRef = useRef<string>('auto');
+  selectedNetRef.current = state.selectedNetworkAdapter || 'auto';
   const [cityResults, setCityResults] = useState<CitySearchResult[]>([]);
   const [windowState, setWindowState] = useState<WindowStateSnapshot>({
     isFullscreen: false,
@@ -107,8 +119,31 @@ export const App: React.FC = () => {
           setTelemetry(snap);
           setGpuHistory((p) => pushHistory(p, snap.gpu.available ? snap.gpu.loadPercent : 0));
           setCpuHistory((p) => pushHistory(p, snap.cpu.totalPercent));
-          setDlHistory((p) => pushHistory(p, snap.network.downloadBytesPerSec));
-          setUlHistory((p) => pushHistory(p, snap.network.uploadBytesPerSec));
+          const vramPct = snap.gpu.available
+            ? (snap.gpu.vramUsedMb / Math.max(1, snap.gpu.vramTotalMb)) * 100
+            : 0;
+          setVramHistory((p) => pushHistory(p, vramPct));
+
+          const cores = snap.cpu.perCorePercent ?? [];
+          if (cores.length > 0) {
+            setPerCoreHistory((prev) =>
+              cores.map((val, idx) => pushHistory(prev[idx] ?? [], val)),
+            );
+          }
+
+          const selNic = selectedNetRef.current;
+          const matchedNic =
+            selNic && selNic !== 'auto'
+              ? (snap.network.interfaces ?? []).find(
+                  (n) =>
+                    n.id.toLowerCase() === selNic.toLowerCase() ||
+                    n.name.toLowerCase() === selNic.toLowerCase(),
+                )
+              : undefined;
+          const activeDl = matchedNic?.downloadBytesPerSec ?? snap.network.downloadBytesPerSec;
+          const activeUl = matchedNic?.uploadBytesPerSec ?? snap.network.uploadBytesPerSec;
+          setDlHistory((p) => pushHistory(p, activeDl));
+          setUlHistory((p) => pushHistory(p, activeUl));
           break;
         }
         case 'media':
@@ -129,6 +164,16 @@ export const App: React.FC = () => {
         case 'clipboard:history':
           setClipboardHistory((msg.payload as ClipboardEntry[]) || []);
           break;
+        case 'clipboard:image': {
+          const p = (msg.payload as { hasImage?: boolean; dataUrl?: string; error?: string }) || {};
+          setClipboardImage({
+            seq: Date.now(),
+            hasImage: Boolean(p.hasImage),
+            dataUrl: p.dataUrl,
+            error: p.error,
+          });
+          break;
+        }
         case 'weather':
           setWeather(msg.payload as WeatherSnapshot);
           break;
@@ -183,6 +228,16 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [settingsOpen, state.dimMode, state.utilityDrawerOpen, windowState.isFullscreen, updateState]);
 
+  const handleSelectNetworkAdapter = useCallback(
+    (adapterId: string) => {
+      selectedNetRef.current = adapterId || 'auto';
+      setDlHistory([]);
+      setUlHistory([]);
+      updateState((prev) => ({ ...prev, selectedNetworkAdapter: adapterId || 'auto' }));
+    },
+    [updateState],
+  );
+
   const inHost = isWebViewHost();
 
   return (
@@ -213,19 +268,50 @@ export const App: React.FC = () => {
           <div className="preview-bezel-right">
             <button type="button" className="bezel-chip">M1</button>
             <button type="button" className="bezel-chip active">M2</button>
-            <button type="button" className="bezel-chip">PIN</button>
             <button
               type="button"
-              className={`bezel-chip${state.dimMode !== 'normal' ? ' active' : ''}`}
+              className="bezel-chip bezel-icon-btn"
+              title="Always on top"
+              aria-label="Always on top"
+            >
+              <IconPin size={12} />
+            </button>
+            <button
+              type="button"
+              className={`bezel-chip bezel-icon-btn${state.dimMode !== 'normal' ? ' active' : ''}`}
+              title={
+                state.dimMode === 'dim'
+                  ? 'Brightness: Dim 45%'
+                  : state.dimMode === 'oled'
+                    ? 'Brightness: OLED Night Clock'
+                    : 'Brightness: Normal'
+              }
+              aria-label="Cycle brightness mode"
               onClick={() => {
                 const next = state.dimMode === 'normal' ? 'dim' : state.dimMode === 'dim' ? 'oled' : 'normal';
                 updateState((prev) => ({ ...prev, dimMode: next }));
               }}
             >
-              {state.dimMode === 'dim' ? 'DIM 45%' : state.dimMode === 'oled' ? 'OLED' : 'DIM'}
+              <IconDim size={12} />
+              {state.dimMode !== 'normal' && <span className="bezel-icon-pip" />}
             </button>
-            <button type="button" className="bezel-chip">F11</button>
-            <button type="button" className="bezel-chip" onClick={() => setSettingsOpen((v) => !v)}>SET</button>
+            <button
+              type="button"
+              className="bezel-chip bezel-icon-btn"
+              title="Borderless fullscreen (F11)"
+              aria-label="Borderless fullscreen"
+            >
+              <IconFullscreen size={12} />
+            </button>
+            <button
+              type="button"
+              className="bezel-chip bezel-icon-btn"
+              title="Settings"
+              aria-label="Settings"
+              onClick={() => setSettingsOpen((v) => !v)}
+            >
+              <IconSettings size={13} />
+            </button>
             <span style={{ width: 1, height: 16, background: '#22252C' }} />
             <button type="button" className="bezel-caption" aria-label="Minimize">
               <svg width="10" height="10" viewBox="0 0 10 10"><path d="M 0,5 H 10" stroke="currentColor" strokeWidth="1.1" /></svg>
@@ -246,7 +332,13 @@ export const App: React.FC = () => {
             telemetry={telemetry}
             gpuHistory={gpuHistory}
             cpuHistory={cpuHistory}
+            vramHistory={vramHistory}
+            perCoreHistory={perCoreHistory}
+            graphMode={state.graphMode || 'dual'}
+            selectedNetworkAdapter={state.selectedNetworkAdapter || 'auto'}
             tempThresholdC={state.gpuTempAlertC}
+            onChangeGraphMode={(graphMode) => updateState((prev) => ({ ...prev, graphMode }))}
+            onSelectNetworkAdapter={handleSelectNetworkAdapter}
           />
           <div className="right-stack">
             <ChronoWeatherDeck
@@ -258,7 +350,17 @@ export const App: React.FC = () => {
             <AudioTransportDeck
               media={media}
               audio={audio}
+              mixer={mixer}
+              albumArtAspect={state.albumArtAspect || 'auto'}
               onAudioLocalChange={setAudio}
+              onChangeAlbumArtAspect={(albumArtAspect) => updateState((prev) => ({ ...prev, albumArtAspect }))}
+              onOpenMixerTab={() => {
+                updateState((prev) => ({
+                  ...prev,
+                  activeUtilityTab: 'mixer',
+                  utilityDrawerOpen: true,
+                }));
+              }}
             />
           </div>
         </div>
@@ -272,6 +374,8 @@ export const App: React.FC = () => {
           powerPlans={powerPlans}
           ping={ping}
           clipboardHistory={clipboardHistory}
+          clipboardImage={clipboardImage}
+          onSelectNetworkAdapter={handleSelectNetworkAdapter}
           onUpdateState={updateState}
         />
       </main>

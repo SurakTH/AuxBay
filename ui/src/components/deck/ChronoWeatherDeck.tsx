@@ -18,6 +18,8 @@ function formatUptime(sec: number): string {
   return `${String(hours).padStart(2, '0')}H ${String(mins).padStart(2, '0')}M`;
 }
 
+const WEEK_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+
 export const ChronoWeatherDeck: React.FC<ChronoWeatherDeckProps> = ({
   uptimeSeconds,
   use24Hour,
@@ -31,18 +33,25 @@ export const ChronoWeatherDeck: React.FC<ChronoWeatherDeckProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
-  let hours = now.getHours();
+  const rawHours = now.getHours();
+  const rawMinutes = now.getMinutes();
+  let hours = rawHours;
   const suffix = use24Hour ? '24H' : hours >= 12 ? 'PM' : 'AM';
   if (!use24Hour) {
     hours = hours % 12 || 12;
   }
 
   const hh = String(hours).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
+  const mm = String(rawMinutes).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
   const dateLabel = now
     .toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
     .toUpperCase();
+
+  // Monday = 0 .. Sunday = 6
+  const todayIdx = (now.getDay() + 6) % 7;
+  const dayProgressPct = Math.min(100, Math.max(0, Math.round(((rawHours * 60 + rawMinutes) / 1440) * 100)));
+  const hourly = weather?.hourly?.slice(0, 4) ?? [];
 
   return (
     <section className="module-plate alt module-seam-b">
@@ -78,9 +87,29 @@ export const ChronoWeatherDeck: React.FC<ChronoWeatherDeckProps> = ({
             <span className="chrono-sec">:{ss}</span>
           </div>
 
-          <div className="chrono-meta">
-            <span>{dateLabel}</span>
-            <span style={{ color: 'var(--ink-silk)' }}>UP {formatUptime(uptimeSeconds)}</span>
+          <div className="chrono-lower">
+            <div className="week-strip" aria-label="Day of week">
+              {WEEK_DAYS.map((label, idx) => (
+                <span
+                  key={label}
+                  className={`week-pill${idx === todayIdx ? ' active' : ''}`}
+                >
+                  {label[0]}
+                </span>
+              ))}
+            </div>
+
+            <div className="day-progress-row">
+              <div className="day-progress-track">
+                <div className="day-progress-fill" style={{ width: `${dayProgressPct}%` }} />
+              </div>
+              <span className="mono day-progress-label">DAY {dayProgressPct}%</span>
+            </div>
+
+            <div className="chrono-meta">
+              <span>{dateLabel}</span>
+              <span style={{ color: 'var(--ink-silk)' }}>UP {formatUptime(uptimeSeconds)}</span>
+            </div>
           </div>
         </div>
 
@@ -94,15 +123,49 @@ export const ChronoWeatherDeck: React.FC<ChronoWeatherDeckProps> = ({
 
           {weather?.available ? (
             <>
-              <div className="weather-temp-row">
-                <div>
-                  <span className="weather-temp">{Math.round(weather.temperatureC)}</span>
-                  <span className="mono" style={{ fontSize: 13, color: 'var(--accent)', marginLeft: 2 }}>°C</span>
+              <div className="weather-hero-block">
+                <div className="weather-temp-row">
+                  <div>
+                    <span className="weather-temp">{Math.round(weather.temperatureC)}</span>
+                    <span className="mono" style={{ fontSize: 13, color: 'var(--accent)', marginLeft: 2 }}>°C</span>
+                  </div>
+                  {(weather.highTempC != null || weather.lowTempC != null) && (
+                    <span className="mono weather-hilo-inline">
+                      H {weather.highTempC != null ? `${Math.round(weather.highTempC)}°` : '--'}
+                      {' / '}
+                      L {weather.lowTempC != null ? `${Math.round(weather.lowTempC)}°` : '--'}
+                    </span>
+                  )}
+                </div>
+                <div className="weather-cond-row mono">
+                  <span className="weather-cond-label" title={weather.conditionLabel}>
+                    {weather.conditionLabel}
+                  </span>
+                  {weather.rainChancePercent != null && (
+                    <span
+                      className="weather-rain-inline"
+                      style={{ color: weather.rainChancePercent >= 40 ? 'var(--accent)' : 'var(--ink-silk)' }}
+                    >
+                      RAIN {weather.rainChancePercent}%
+                    </span>
+                  )}
                 </div>
               </div>
-              <div className="mono" style={{ fontSize: 10, color: 'var(--ink-secondary)', textTransform: 'uppercase' }}>
-                {weather.conditionLabel}
-              </div>
+
+              {hourly.length > 0 && (
+                <div className="weather-hourly-strip">
+                  {hourly.map((slot) => (
+                    <div key={slot.timeLabel} className="weather-hour-cell mono">
+                      <span className="weather-hour-t">{slot.timeLabel}</span>
+                      <span className="weather-hour-v">{Math.round(slot.temperatureC)}°</span>
+                      {slot.rainChancePercent > 0 && (
+                        <span className="weather-hour-r">{slot.rainChancePercent}%</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="weather-sub-grid">
                 <span>FEEL {Math.round(weather.feelsLikeC)}°</span>
                 <span style={{ textAlign: 'right' }}>HUM {weather.humidityPercent}%</span>

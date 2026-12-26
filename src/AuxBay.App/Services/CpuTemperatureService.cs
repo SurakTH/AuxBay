@@ -1,35 +1,54 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Security.Principal;
 using System.Text;
 using LibreHardwareMonitor.Hardware;
+using Microsoft.Win32;
 
 namespace AuxBay.App.Services;
 
 public sealed class CpuTemperatureService : IDisposable
 {
     public bool IsAdministrator { get; }
+    public bool PawnIoInstalled { get; private set; }
+    public bool HwinfoRunning { get; private set; }
 
     private Computer? _computer;
     private bool _lhmInitAttempted;
     private bool _disposed;
+    private long _lastDiagCheckTicks;
 
     public CpuTemperatureService()
     {
         IsAdministrator = CheckIsAdministrator();
+        RefreshDiagnostics(force: true);
     }
 
     public (double? TempC, string Source) Sample()
     {
-        // 1. Try HWiNFO64 shared memory first (works without Admin if HWiNFO is running).
+        RefreshDiagnostics(force: false);
+
+        // 1. Try HWiNFO64 shared memory first (works without Admin when HWiNFO Sensors + Shared Memory is enabled).
         double? hwinfoTemp = TryReadHwinfoSharedMemory();
         if (hwinfoTemp.HasValue)
         {
+            HwinfoRunning = true;
             return (Math.Round(hwinfoTemp.Value, 1), "hwinfo");
         }
 
-        // 2. Built-in LibreHardwareMonitorLib (active when running elevated as Admin).
+        // 2. Try HWiNFO64 Gadget Registry (works without Admin and never hits the 12-hour Free SM2 timeout).
+        double? gadgetTemp = TryReadHwinfoGadgetRegistry();
+        if (gadgetTemp.HasValue)
+        {
+            HwinfoRunning = true;
+            return (Math.Round(gadgetTemp.Value, 1), "hwinfo-gadget");
+        }
+
+        // 3. Built-in LibreHardwareMonitorLib 0.9.6 (PawnIO — Defender-safe, active when running as Admin).
         if (IsAdministrator)
         {
             double? lhmTemp = TryReadLibreHardwareMonitor();
@@ -40,6 +59,50 @@ public sealed class CpuTemperatureService : IDisposable
         }
 
         return (null, "none");
+    }
+
+    private void RefreshDiagnostics(bool force)
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (!force && (now - _lastDiagCheckTicks) / (double)Stopwatch.Frequency < 10.0)
+            return;
+
+        _lastDiagCheckTicks = now;
+        PawnIoInstalled = CheckPawnIoInstalled();
+        HwinfoRunning = CheckHwinfoRunning();
+    }
+
+    private static bool CheckPawnIoInstalled()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO");
+            return key is not null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool CheckHwinfoRunning()
+    {
+        try
+        {
+            var p64 = Process.GetProcessesByName("HWiNFO64");
+            bool found = p64.Length > 0;
+            foreach (var p in p64) p.Dispose();
+            if (found) return true;
+
+            var p32 = Process.GetProcessesByName("HWiNFO32");
+            found = p32.Length > 0;
+            foreach (var p in p32) p.Dispose();
+            return found;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private double? TryReadLibreHardwareMonitor()
@@ -88,47 +151,120 @@ public sealed class CpuTemperatureService : IDisposable
 
     private static double? TryReadHwinfoSharedMemory()
     {
+        foreach (string mapName in new[] { "Global\\HWiNFO_SENS_SM2", "HWiNFO_SENS_SM2" })
+        {
+            try
+            {
+                using var mmf = MemoryMappedFile.OpenExisting(mapName, MemoryMappedFileRights.Read);
+                using var accessor = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+
+                long cap = accessor.Capacity;
+                if (cap < 44) continue;
+
+                uint signature = accessor.ReadUInt32(0);
+                if (signature != 0x53695748 /* 'HWiS' */)
+                {
+                    continue;
+                }
+
+                uint readingOffset = accessor.ReadUInt32(32);
+                uint readingSize = accessor.ReadUInt32(36);
+                uint readingCount = accessor.ReadUInt32(40);
+
+                if (readingSize < 292 || readingCount == 0 || readingCount > 4096)
+                {
+                    continue;
+                }
+
+                long totalNeeded = readingOffset + (long)readingCount * readingSize;
+                if (totalNeeded > cap || totalNeeded > 4 * 1024 * 1024)
+                {
+                    continue;
+                }
+
+                var buf = new byte[totalNeeded];
+                accessor.ReadArray(0, buf, 0, buf.Length);
+                double? parsed = ParseHwinfoSharedMemoryBuffer(buf);
+                if (parsed.HasValue) return parsed;
+            }
+            catch
+            {
+                // Try next mapping name.
+            }
+        }
+
+        return null;
+    }
+
+    private static double? TryReadHwinfoGadgetRegistry()
+    {
         try
         {
-            using var mmf = MemoryMappedFile.OpenExisting("Global\\HWiNFO_SENS_SM2", MemoryMappedFileRights.Read);
-            using var accessor = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+            using var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\HWiNFO64\VSB");
+            if (key is null) return null;
 
-            long cap = accessor.Capacity;
-            if (cap < 44) return null;
-
-            uint signature = accessor.ReadUInt32(0);
-            if (signature != 0x53695748 /* 'HWiS' */)
+            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in key.GetValueNames())
             {
-                return null;
+                object? val = key.GetValue(name);
+                if (val is not null)
+                {
+                    dict[name] = val.ToString() ?? "";
+                }
             }
 
-            // HWiNFO_SENSORS_SHARED_MEM2 exact header offsets:
-            // 0:dwSignature(4) 4:dwVersion(4) 8:dwRevision(4) 12:poll_time(8)
-            // 20:dwOffsetOfSensorSection(4) 24:dwSizeOfSensorElement(4) 28:dwNumSensorElements(4)
-            // 32:dwOffsetOfReadingSection(4) 36:dwSizeOfReadingElement(4) 40:dwNumReadingElements(4)
-            uint readingOffset = accessor.ReadUInt32(32);
-            uint readingSize = accessor.ReadUInt32(36);
-            uint readingCount = accessor.ReadUInt32(40);
-
-            if (readingSize < 292 || readingCount == 0 || readingCount > 4096)
-            {
-                return null;
-            }
-
-            long totalNeeded = readingOffset + (long)readingCount * readingSize;
-            if (totalNeeded > cap || totalNeeded > 4 * 1024 * 1024)
-            {
-                return null;
-            }
-
-            var buf = new byte[totalNeeded];
-            accessor.ReadArray(0, buf, 0, buf.Length);
-            return ParseHwinfoSharedMemoryBuffer(buf);
+            return ParseHwinfoGadgetValues(dict);
         }
         catch
         {
             return null;
         }
+    }
+
+    public static double? ParseHwinfoGadgetValues(IReadOnlyDictionary<string, string> values)
+    {
+        double? fallback = null;
+        for (int i = 0; i < 256; i++)
+        {
+            if (!values.TryGetValue($"Label{i}", out string? label) || string.IsNullOrWhiteSpace(label))
+                continue;
+
+            values.TryGetValue($"Value{i}", out string? formattedVal);
+            values.TryGetValue($"ValueRaw{i}", out string? rawVal);
+
+            // Ensure unit looks like temperature (or ValueRaw is present alongside a CPU temp label)
+            bool hasTempUnit = !string.IsNullOrWhiteSpace(formattedVal) &&
+                               (formattedVal.Contains("°C", StringComparison.OrdinalIgnoreCase) ||
+                                formattedVal.TrimEnd().EndsWith("C", StringComparison.OrdinalIgnoreCase));
+            bool isCpuTempLabel =
+                label.Contains("CPU Package", StringComparison.OrdinalIgnoreCase) ||
+                label.Contains("Tctl/Tdie", StringComparison.OrdinalIgnoreCase) ||
+                label.Contains("Core Max", StringComparison.OrdinalIgnoreCase) ||
+                label.Contains("Core Average", StringComparison.OrdinalIgnoreCase) ||
+                (label.Contains("CPU", StringComparison.OrdinalIgnoreCase) && hasTempUnit);
+
+            if (!isCpuTempLabel) continue;
+
+            string candidate = !string.IsNullOrWhiteSpace(rawVal) ? rawVal.Trim() : (formattedVal ?? "").Trim();
+            int spaceIdx = candidate.IndexOf(' ');
+            if (spaceIdx > 0) candidate = candidate[..spaceIdx];
+            candidate = candidate.Replace("°C", "", StringComparison.OrdinalIgnoreCase).Trim();
+
+            if (!double.TryParse(candidate, NumberStyles.Float, CultureInfo.InvariantCulture, out double temp))
+                continue;
+            if (double.IsNaN(temp) || temp <= 5 || temp >= 125)
+                continue;
+
+            if (label.Contains("CPU Package", StringComparison.OrdinalIgnoreCase) ||
+                label.Contains("Tctl/Tdie", StringComparison.OrdinalIgnoreCase))
+            {
+                return temp;
+            }
+
+            fallback ??= temp;
+        }
+
+        return fallback;
     }
 
     public static double? ParseHwinfoSharedMemoryBuffer(ReadOnlySpan<byte> buf)

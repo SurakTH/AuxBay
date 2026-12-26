@@ -21,6 +21,7 @@ import type {
   AppState,
   AudioMixerSnapshot,
   ClipboardEntry,
+  ClipboardImageEvent,
   LauncherItem,
   PingSnapshot,
   PowerPlanInfo,
@@ -36,6 +37,7 @@ import { PingModule } from './modules/PingModule';
 import { ClipboardModule } from './modules/ClipboardModule';
 import { CalculatorModule } from './modules/CalculatorModule';
 import { CalendarModule } from './modules/CalendarModule';
+import { QrModule } from './modules/QrModule';
 
 interface UtilityBayProps {
   state: AppState;
@@ -46,6 +48,8 @@ interface UtilityBayProps {
   powerPlans: PowerPlanInfo[];
   ping: PingSnapshot | null;
   clipboardHistory: ClipboardEntry[];
+  clipboardImage: ClipboardImageEvent | null;
+  onSelectNetworkAdapter: (adapterId: string) => void;
   onUpdateState: (updater: (prev: AppState) => AppState) => void;
 }
 
@@ -61,6 +65,7 @@ export const DOCK_MODES: { id: UtilityTab; code: string; label: string }[] = [
   { id: 'clip', code: '09', label: 'CLIP' },
   { id: 'calc', code: '10', label: 'CALC' },
   { id: 'cal', code: '11', label: 'CAL' },
+  { id: 'qr', code: '12', label: 'QR' },
 ];
 
 const MODES = DOCK_MODES;
@@ -127,6 +132,8 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
   powerPlans,
   ping,
   clipboardHistory,
+  clipboardImage,
+  onSelectNetworkAdapter,
   onUpdateState,
 }) => {
   const hiddenSet = new Set(state.hiddenDockTabs ?? []);
@@ -627,81 +634,117 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
           </div>
         )}
 
-        {activeTab === 'netdisk' && (
-          <div className="netdisk-grid">
-            <div className="oled-well" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span className="silkscreen">
-                  <span className="led-pip on" />
-                  {telemetry?.network.adapterName || 'NETWORK'}
-                </span>
-                <span className="silkscreen">
-                  LINK {telemetry?.network.linkSpeedMbps ? `${telemetry.network.linkSpeedMbps} MBPS` : '--'}
-                </span>
-              </div>
+        {activeTab === 'netdisk' && (() => {
+          const interfaces = telemetry?.network.interfaces ?? [];
+          const sel = state.selectedNetworkAdapter || 'auto';
+          const isAuto = sel === 'auto';
+          const matchedIdx = isAuto
+            ? -1
+            : interfaces.findIndex(
+                (n) => n.id.toLowerCase() === sel.toLowerCase() || n.name.toLowerCase() === sel.toLowerCase(),
+              );
+          const activeNic = matchedIdx >= 0 ? interfaces[matchedIdx] : null;
+          const netName = activeNic?.name ?? telemetry?.network.adapterName ?? 'NETWORK';
+          const netLink = activeNic?.linkSpeedMbps ?? telemetry?.network.linkSpeedMbps ?? 0;
+          const netDl = activeNic?.downloadBytesPerSec ?? telemetry?.network.downloadBytesPerSec ?? 0;
+          const netUl = activeNic?.uploadBytesPerSec ?? telemetry?.network.uploadBytesPerSec ?? 0;
 
-              <div style={{ display: 'flex', gap: 20 }}>
-                <div>
-                  <div className="telem-stat-k">DOWNLOAD</div>
-                  <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--accent)' }}>
-                    {formatRate(telemetry?.network.downloadBytesPerSec ?? 0)}
+          const cycleNet = () => {
+            if (interfaces.length === 0) return;
+            if (isAuto) onSelectNetworkAdapter(interfaces[0].id);
+            else if (matchedIdx >= 0 && matchedIdx + 1 < interfaces.length) onSelectNetworkAdapter(interfaces[matchedIdx + 1].id);
+            else onSelectNetworkAdapter('auto');
+          };
+
+          return (
+            <div className="netdisk-grid">
+              <div className="oled-well" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span className="silkscreen" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <span className="led-pip on" />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{netName}</span>
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    {interfaces.length > 0 && (
+                      <button
+                        type="button"
+                        className={`bezel-chip${!isAuto ? ' active' : ''}`}
+                        style={{ height: 20, padding: '0 6px', fontSize: 9 }}
+                        onClick={cycleNet}
+                        title="Cycle active network interface"
+                      >
+                        NIC {isAuto ? 'AUTO' : `${matchedIdx + 1}/${interfaces.length}`}
+                      </button>
+                    )}
+                    <span className="silkscreen">
+                      LINK {netLink ? `${netLink} MBPS` : '--'}
+                    </span>
                   </div>
                 </div>
-                <div>
-                  <div className="telem-stat-k">UPLOAD</div>
-                  <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--ink-primary)' }}>
-                    {formatRate(telemetry?.network.uploadBytesPerSec ?? 0)}
-                  </div>
-                </div>
-              </div>
 
-              <div style={{ flex: 1, minHeight: 90 }}>
-                <Oscilloscope
-                  primary={dlHistory}
-                  secondary={ulHistory}
-                  max={maxNet}
-                  labels={[formatRate(maxNet).replace(' ', ''), formatRate(maxNet / 2).replace(' ', ''), '0']}
-                />
-              </div>
-            </div>
-
-            <div className="panel-col">
-              <div className="module-head" style={{ marginBottom: 2 }}>
-                <span className="silkscreen">
-                  <span>05B //</span>
-                  <strong>STORAGE VOLUMES</strong>
-                </span>
-                <span className="mono" style={{ fontSize: 10, color: 'var(--ink-secondary)' }}>
-                  R {telemetry?.disk.readMbPerSec.toFixed(1) ?? '0.0'} · W {telemetry?.disk.writeMbPerSec.toFixed(1) ?? '0.0'} MB/s
-                </span>
-              </div>
-
-              <div className="drive-list">
-                {(telemetry?.disk.drives ?? []).map((drive) => (
-                  <div key={drive.name} className="drive-card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                      <span className="mono" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-primary)' }}>
-                        {drive.name}{' '}
-                        <span style={{ fontWeight: 400, color: 'var(--ink-silk)', fontSize: 11 }}>
-                          {drive.label}
-                        </span>
-                      </span>
-                      <span className="mono" style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>
-                        {drive.usedGb} / {drive.totalGb} GB ({Math.round(drive.usedPercent)}%)
-                      </span>
+                <div style={{ display: 'flex', gap: 20 }}>
+                  <div>
+                    <div className="telem-stat-k">DOWNLOAD</div>
+                    <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--accent)' }}>
+                      {formatRate(netDl)}
                     </div>
-                    <LedBarMeter
-                      value={drive.usedPercent}
-                      segments={26}
-                      height={8}
-                      mode={drive.usedPercent > 90 ? 'alert' : 'graded'}
-                    />
                   </div>
-                ))}
+                  <div>
+                    <div className="telem-stat-k">UPLOAD</div>
+                    <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--ink-primary)' }}>
+                      {formatRate(netUl)}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ flex: 1, minHeight: 90 }}>
+                  <Oscilloscope
+                    primary={dlHistory}
+                    secondary={ulHistory}
+                    max={maxNet}
+                    labels={[formatRate(maxNet).replace(' ', ''), formatRate(maxNet / 2).replace(' ', ''), '0']}
+                  />
+                </div>
+              </div>
+
+              <div className="panel-col">
+                <div className="module-head" style={{ marginBottom: 2 }}>
+                  <span className="silkscreen">
+                    <span>05B //</span>
+                    <strong>STORAGE VOLUMES</strong>
+                  </span>
+                  <span className="mono" style={{ fontSize: 10, color: 'var(--ink-secondary)' }}>
+                    R {telemetry?.disk.readMbPerSec.toFixed(1) ?? '0.0'} · W {telemetry?.disk.writeMbPerSec.toFixed(1) ?? '0.0'} MB/s
+                  </span>
+                </div>
+
+                <div className="drive-list">
+                  {(telemetry?.disk.drives ?? []).map((drive) => (
+                    <div key={drive.name} className="drive-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                        <span className="mono" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-primary)' }}>
+                          {drive.name}{' '}
+                          <span style={{ fontWeight: 400, color: 'var(--ink-silk)', fontSize: 11 }}>
+                            {drive.label}
+                          </span>
+                        </span>
+                        <span className="mono" style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>
+                          {drive.usedGb} / {drive.totalGb} GB ({Math.round(drive.usedPercent)}%)
+                        </span>
+                      </div>
+                      <LedBarMeter
+                        value={drive.usedPercent}
+                        segments={26}
+                        height={8}
+                        mode={drive.usedPercent > 90 ? 'alert' : 'graded'}
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {activeTab === 'mixer' && <MixerModule mixer={mixer} />}
 
@@ -729,6 +772,13 @@ export const UtilityBay: React.FC<UtilityBayProps> = ({
           <CalendarModule
             deadlines={state.deadlines}
             onDeadlinesChange={(deadlines) => onUpdateState((prev) => ({ ...prev, deadlines }))}
+          />
+        )}
+
+        {activeTab === 'qr' && (
+          <QrModule
+            clipboardImage={clipboardImage}
+            clipboardHistory={clipboardHistory}
           />
         )}
       </div>

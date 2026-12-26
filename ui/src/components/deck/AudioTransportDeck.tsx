@@ -1,13 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { IconNext, IconPause, IconPlay, IconPrev } from '../icons/HardwareIcons';
-import type { AudioSnapshot, MediaSnapshot } from '../../types/dashboard';
+import type { AlbumArtAspect, AudioMixerSnapshot, AudioSnapshot, MediaSnapshot } from '../../types/dashboard';
 import { sendToHost } from '../../bridge/hostBridge';
 import { MixerFader } from '../hardware/MixerFader';
+import { AppMixerList } from '../hardware/AppMixerList';
+import { detectWideArtwork } from '../../utils/artworkAspect';
 
 interface AudioTransportDeckProps {
   media: MediaSnapshot | null;
   audio: AudioSnapshot | null;
+  mixer: AudioMixerSnapshot | null;
+  albumArtAspect: AlbumArtAspect;
   onAudioLocalChange: (next: AudioSnapshot) => void;
+  onChangeAlbumArtAspect: (next: AlbumArtAspect) => void;
+  onOpenMixerTab: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -20,10 +26,31 @@ function formatTime(sec: number): string {
 export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
   media,
   audio,
+  mixer,
+  albumArtAspect,
   onAudioLocalChange,
+  onChangeAlbumArtAspect,
+  onOpenMixerTab,
 }) => {
   const [localVol, setLocalVol] = useState(audio?.volumePercent ?? 50);
   const [posSec, setPosSec] = useState(media?.positionSeconds ?? 0);
+  const [detectedArt, setDetectedArt] = useState<{ url: string; wide: boolean }>({ url: '', wide: false });
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  const inspectCoverImage = useCallback((img: HTMLImageElement | null, url: string) => {
+    if (!img || !url || !img.complete || img.naturalWidth <= 0) return;
+    const wide = detectWideArtwork(img);
+    setDetectedArt((prev) => (prev.url === url && prev.wide === wide ? prev : { url, wide }));
+  }, []);
+
+  useEffect(() => {
+    const url = media?.thumbnailDataUrl ?? '';
+    if (!url) {
+      setDetectedArt({ url: '', wide: false });
+      return;
+    }
+    inspectCoverImage(imgRef.current, url);
+  }, [media?.thumbnailDataUrl, inspectCoverImage]);
 
   useEffect(() => {
     if (audio) setLocalVol(audio.volumePercent);
@@ -45,6 +72,17 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
   const muted = Boolean(audio?.isMuted) || localVol === 0;
   const duration = media?.durationSeconds ?? 0;
   const progressPct = duration > 0 ? Math.max(0, Math.min(100, (posSec / duration) * 100)) : 0;
+  const sessions = mixer?.sessions ?? [];
+
+  const detectedWide = Boolean(
+    media?.thumbnailDataUrl && detectedArt.url === media.thumbnailDataUrl && detectedArt.wide,
+  );
+  const isWideArt = albumArtAspect === '16:9' || (albumArtAspect === 'auto' && detectedWide);
+  const cycleAspect = () => {
+    const next: AlbumArtAspect =
+      albumArtAspect === 'auto' ? '16:9' : albumArtAspect === '16:9' ? '1:1' : 'auto';
+    onChangeAlbumArtAspect(next);
+  };
 
   const handleVolumeChange = (volume: number) => {
     setLocalVol(volume);
@@ -82,17 +120,35 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
 
       <div className="audio-split">
         <div className="transport-col">
-          <div className="oled-well" style={{ padding: 10 }}>
+          <div className="oled-well" style={{ padding: 10, flexShrink: 0 }}>
             <div className="media-row">
-              <div className="album-plate">
+              <button
+                type="button"
+                className={`album-plate${isWideArt ? ' wide' : ''}`}
+                onClick={cycleAspect}
+                title={`Cover aspect: ${albumArtAspect.toUpperCase()} (click to cycle AUTO / 16:9 / 1:1)`}
+                aria-label={`Cycle cover art aspect ratio (current: ${albumArtAspect})`}
+              >
                 {media?.thumbnailDataUrl ? (
-                  <img src={media.thumbnailDataUrl} alt="" />
+                  <img
+                    ref={imgRef}
+                    src={media.thumbnailDataUrl}
+                    alt=""
+                    onLoad={(e) => {
+                      if (media.thumbnailDataUrl) {
+                        inspectCoverImage(e.currentTarget, media.thumbnailDataUrl);
+                      }
+                    }}
+                  />
                 ) : (
                   <div className="disc-mark">
                     <span className="disc-core" />
                   </div>
                 )}
-              </div>
+                <span className="album-aspect-badge mono">
+                  {albumArtAspect === 'auto' ? (isWideArt ? '16:9' : 'AUTO') : albumArtAspect}
+                </span>
+              </button>
               <div className="media-info">
                 <div className="silkscreen" style={{ fontSize: 9 }}>
                   {media?.isPlaying ? 'PLAYING' : hasSession ? 'PAUSED' : 'STANDBY'}
@@ -118,7 +174,7 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
             </div>
           </div>
 
-          <div className="transport-keys">
+          <div className="transport-keys" style={{ flexShrink: 0 }}>
             <button
               type="button"
               className="keycap"
@@ -150,6 +206,32 @@ export const AudioTransportDeck: React.FC<AudioTransportDeckProps> = ({
               <span>NEXT</span>
               <IconNext size={14} />
             </button>
+          </div>
+
+          <div className="oled-well inline-mixer-well">
+            <div className="inline-mixer-head">
+              <span className="silkscreen" style={{ fontSize: 9 }}>
+                <span className={`led-pip${sessions.length > 0 ? ' on' : ''}`} />
+                <span>APP MIXER</span>
+                <strong>({sessions.length})</strong>
+              </span>
+              <button
+                type="button"
+                className="bezel-chip"
+                style={{ height: 18, padding: '0 6px', fontSize: 9 }}
+                title="Open full Mixer & Output Device switcher"
+                onClick={onOpenMixerTab}
+              >
+                DEVICES
+              </button>
+            </div>
+            <div className="inline-mixer-scroll">
+              <AppMixerList
+                sessions={sessions}
+                compact
+                emptyLabel="STANDBY · NO ACTIVE APP AUDIO"
+              />
+            </div>
           </div>
         </div>
 

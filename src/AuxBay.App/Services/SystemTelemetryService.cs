@@ -24,12 +24,8 @@ public sealed class SystemTelemetryService : IDisposable
     private bool _cpuPerfCounterInitialized;
 
     private CpuPerfInfo[]? _prevCpuInfo;
-    private long _prevNetBytesRecv;
-    private long _prevNetBytesSent;
+    private Dictionary<string, (long Recv, long Sent)> _prevNicBytes = new();
     private long _prevNetTicks;
-    private string _prevNetAdapterId = "";
-    private string _cachedAdapterName = "Offline";
-    private long _cachedLinkSpeedMbps;
 
     private List<DriveInfoSnapshot> _cachedDrives = new();
     private long _lastDriveRefreshTicks;
@@ -86,18 +82,18 @@ public sealed class SystemTelemetryService : IDisposable
 
         // Prime initial deltas
         _prevCpuInfo = ReadRawCpuPerf();
-        SampleNetwork(out _, out _, out _, out _);
+        _ = SampleNetworkSnapshot(null);
         TryInitDiskCounters();
         TryInitCpuPerfCounter();
     }
 
-    public TelemetrySnapshot Sample(bool ecoModeActive, bool autoEcoTriggered, int gpuTempAlertC, int ramUsageAlertPct, int cpuTempAlertC = 90)
+    public TelemetrySnapshot Sample(bool ecoModeActive, bool autoEcoTriggered, int gpuTempAlertC, int ramUsageAlertPct, int cpuTempAlertC = 90, string? selectedNetworkAdapter = null)
     {
         var cpu = SampleCpu();
         var gpu = _gpuMonitor.Sample();
         var ram = SampleRam();
         var disk = SampleDisk();
-        var net = SampleNetworkSnapshot();
+        var net = SampleNetworkSnapshot(selectedNetworkAdapter);
         var procs = SampleProcessesIfDue(ecoModeActive);
         var alerts = EvaluateAlerts(gpu, cpu, ram, gpuTempAlertC, cpuTempAlertC, ramUsageAlertPct);
 
@@ -204,7 +200,9 @@ public sealed class SystemTelemetryService : IDisposable
             CurrentClockGhz = currentGhz,
             TemperatureC = cpuTempC,
             TemperatureSource = cpuTempSource,
-            IsAdmin = _cpuTempService.IsAdministrator
+            IsAdmin = _cpuTempService.IsAdministrator,
+            HwinfoRunning = _cpuTempService.HwinfoRunning,
+            PawnIoInstalled = _cpuTempService.PawnIoInstalled
         };
     }
 
@@ -308,32 +306,15 @@ public sealed class SystemTelemetryService : IDisposable
         };
     }
 
-    private NetworkSnapshot SampleNetworkSnapshot()
+    private NetworkSnapshot SampleNetworkSnapshot(string? selectedAdapter)
     {
-        SampleNetwork(out double dl, out double ul, out string adapter, out long linkMbps);
-        return new NetworkSnapshot
-        {
-            AdapterName = adapter,
-            DownloadBytesPerSec = dl,
-            UploadBytesPerSec = ul,
-            LinkSpeedMbps = linkMbps
-        };
-    }
-
-    private void SampleNetwork(out double dlPerSec, out double ulPerSec, out string adapterName, out long linkSpeedMbps)
-    {
-        dlPerSec = 0;
-        ulPerSec = 0;
-        long selectedRecv = 0;
-        long selectedSent = 0;
-        string bestId = "";
-        string bestName = "Offline";
-        long bestSpeed = 0;
-        long bestScore = -1;
+        long nowTicks = Stopwatch.GetTimestamp();
+        double elapsedSec = _prevNetTicks > 0 ? (nowTicks - _prevNetTicks) / (double)Stopwatch.Frequency : 0;
+        var nextBytes = new Dictionary<string, (long Recv, long Sent)>();
+        var list = new List<(NetworkInterfaceSnapshot Snap, long Score)>();
 
         try
         {
-            // Select the single primary active NIC to avoid double-counting Hyper-V/WSL vSwitch bridges.
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (nic.OperationalStatus != OperationalStatus.Up)
@@ -343,10 +324,21 @@ public sealed class SystemTelemetryService : IDisposable
                     continue;
 
                 var stats = nic.GetIPStatistics();
-                long traffic = stats.BytesReceived + stats.BytesSent;
-                if (traffic <= 0 && bestScore >= 0) continue;
+                long recv = stats.BytesReceived;
+                long sent = stats.BytesSent;
+                long traffic = recv + sent;
+                nextBytes[nic.Id] = (recv, sent);
 
-                // Prefer real hardware NICs over virtual/WSL/Docker adapters when both carry traffic.
+                double dlPerSec = 0;
+                double ulPerSec = 0;
+                if (elapsedSec > 0.05 && _prevNicBytes.TryGetValue(nic.Id, out var prev))
+                {
+                    long recvDelta = recv - prev.Recv;
+                    long sentDelta = sent - prev.Sent;
+                    dlPerSec = recvDelta >= 0 ? Math.Round(recvDelta / elapsedSec, 0) : 0;
+                    ulPerSec = sentDelta >= 0 ? Math.Round(sentDelta / elapsedSec, 0) : 0;
+                }
+
                 bool isVirtual = nic.Name.Contains("vEthernet", StringComparison.OrdinalIgnoreCase)
                     || nic.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
                     || nic.Description.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase)
@@ -358,44 +350,51 @@ public sealed class SystemTelemetryService : IDisposable
                     score += 1_000_000_000_000L;
                 }
 
-                if (score > bestScore)
+                list.Add((new NetworkInterfaceSnapshot
                 {
-                    bestScore = score;
-                    bestId = nic.Id;
-                    bestName = nic.Name;
-                    bestSpeed = nic.Speed > 0 ? nic.Speed / 1_000_000 : 0;
-                    selectedRecv = stats.BytesReceived;
-                    selectedSent = stats.BytesSent;
-                }
+                    Id = nic.Id,
+                    Name = nic.Name,
+                    DownloadBytesPerSec = dlPerSec,
+                    UploadBytesPerSec = ulPerSec,
+                    LinkSpeedMbps = nic.Speed > 0 ? nic.Speed / 1_000_000 : 0,
+                    IsVirtual = isVirtual
+                }, score));
             }
         }
         catch
         {
-            bestName = _cachedAdapterName;
-            bestSpeed = _cachedLinkSpeedMbps;
+            // Degrade cleanly if NIC enumeration fails transiently.
         }
 
-        long nowTicks = Stopwatch.GetTimestamp();
-        if (_prevNetTicks > 0 && bestId == _prevNetAdapterId && !string.IsNullOrEmpty(bestId))
-        {
-            double elapsedSec = (nowTicks - _prevNetTicks) / (double)Stopwatch.Frequency;
-            if (elapsedSec > 0.05)
-            {
-                long recvDelta = selectedRecv - _prevNetBytesRecv;
-                long sentDelta = selectedSent - _prevNetBytesSent;
-                dlPerSec = recvDelta >= 0 ? Math.Round(recvDelta / elapsedSec, 0) : 0;
-                ulPerSec = sentDelta >= 0 ? Math.Round(sentDelta / elapsedSec, 0) : 0;
-            }
-        }
-
-        _prevNetAdapterId = bestId;
-        _prevNetBytesRecv = selectedRecv;
-        _prevNetBytesSent = selectedSent;
+        _prevNicBytes = nextBytes;
         _prevNetTicks = nowTicks;
-        _cachedAdapterName = bestName;
-        _cachedLinkSpeedMbps = bestSpeed;
-        adapterName = bestName;
-        linkSpeedMbps = bestSpeed;
+
+        var ordered = list
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.Snap.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(x => x.Snap)
+            .ToList();
+
+        NetworkInterfaceSnapshot? active = null;
+        if (!string.IsNullOrWhiteSpace(selectedAdapter) &&
+            !selectedAdapter.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            active = ordered.FirstOrDefault(n =>
+                n.Id.Equals(selectedAdapter, StringComparison.OrdinalIgnoreCase) ||
+                n.Name.Equals(selectedAdapter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        active ??= ordered.FirstOrDefault();
+
+        return new NetworkSnapshot
+        {
+            ActiveAdapterId = active?.Id ?? "",
+            AdapterName = active?.Name ?? "Offline",
+            DownloadBytesPerSec = active?.DownloadBytesPerSec ?? 0,
+            UploadBytesPerSec = active?.UploadBytesPerSec ?? 0,
+            LinkSpeedMbps = active?.LinkSpeedMbps ?? 0,
+            Interfaces = ordered
+        };
     }
 
     private List<ProcessEntry> SampleProcessesIfDue(bool ecoModeActive)
