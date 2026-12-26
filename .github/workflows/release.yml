@@ -79,10 +79,27 @@ jobs:
           Copy-Item LICENSE $pubDir
           Compress-Archive -Path "$pubDir/*" -DestinationPath "artifacts/AuxBay-$tag-win-x64.zip" -Force
 
+      - name: Extract Release Notes from CHANGELOG.md
+        id: notes
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = $tag.TrimStart('v')
+          $content = Get-Content -Path "CHANGELOG.md" -Raw
+          $pattern = "(?ms)^## \[$([regex]::Escape($ver))\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
+          if ($content -match $pattern) {
+            $body = $matches[1].Trim()
+            Set-Content -Path "artifacts/release-notes.md" -Value $body -Encoding UTF8
+            echo "has_notes=true" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "has_notes=false" >> $env:GITHUB_OUTPUT
+          }
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: AuxBay ${{ steps.meta.outputs.tag }}
+          body_path: ${{ steps.notes.outputs.has_notes == 'true' && 'artifacts/release-notes.md' || '' }}
           generate_release_notes: true
           files: artifacts/AuxBay-${{ steps.meta.outputs.tag }}-win-x64.zip
