@@ -22,7 +22,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/hero-overview.png" alt="AuxBay Dual-Hero Telemetry & Instrument Deck" width="100%" />
+  <img src="docs/screenshots/hero-overview-v1.1.png" alt="AuxBay Dual-Hero Telemetry & Instrument Deck" width="100%" />
 </p>
 
 ---
@@ -57,7 +57,7 @@ Secondary monitors usually sit idle or run a cluttered browser window while you 
       <p align="center"><sub><strong>10 CALC</strong> — Braun ET66 tactile calculator with keyboard input &amp; Copy</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/snap-half.png" alt="Windows 11 Half-Screen Snap Layout" />
+      <img src="docs/screenshots/snap-half-v1.1.png" alt="Windows 11 Half-Screen Snap Layout" />
       <p align="center"><sub><strong>Win11 Half-Screen Snap</strong> — Responsive vertical rack at <code>960×1080</code></sub></p>
     </td>
   </tr>
