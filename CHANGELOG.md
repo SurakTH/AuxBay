@@ -5,6 +5,26 @@ All notable changes to **AuxBay** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-26
+
+### Added
+- **Minimal Vector Top Bezel Icons**: Replaced text chips (`PIN`, `DIM`, `F11`, `SET`) with uniform monochrome vector icons (pushpin, moon with active mode pip, expand/exit fullscreen, and 8-tooth precision gear) with dynamic tooltips.
+- **Chrono & Weather Forecast Upgrades (`CLK-02`)**: Capped vertical height to eliminate empty voids, added a **7-day week strip** + **`DAY XX%`** progress bar, and extended Open-Meteo single-request polling with **Hi/Lo**, **Rain %**, and **4 upcoming 3-hour forecast slots**.
+- **Always-Visible Inline `APP MIXER` (`AUD-03`)**: Kept the compact per-app audio mixer live and scrollable beneath `PREV / PLAY / NEXT` even when the Bottom Utility Dock is expanded.
+- **`12 QR` Utility Dock Module (Offline Decoder & Generator)**:
+  - **`12A // QR DECODER`**: Decodes QR codes 100% offline via `jsqr` from `Ctrl+V` (`Win+Shift+S` snips), native Windows Clipboard image paste button (`clipboard:readImage`), Drag & Drop, or File Picker — with **COPY**, **OPEN URL**, **TO GEN →**, and recent history.
+  - **`12B // QR GENERATOR`**: Generates high-contrast scannable QR codes offline via `qrcode` inside a white quiet-zone plate.
+- **`SYS-01` Selectable Graph Modes**: Added a persisted 3-way toggle (`DUAL` | `GPU` | `CPU CORES`) featuring a Task Manager–style OLED multi-core waveform matrix for every logical CPU thread.
+- **Clickable `NET` Interface Switcher**: Clicking the `NET` rail (or `NIC` chip in `05 NET`) cycles `AUTO → 1/N`, persists the selection, and syncs the `05 NET` oscilloscope trace.
+- **HWiNFO64 Gadget Registry & `TEMP ?` Setup Guide**: Added zero-admin `HKCU\SOFTWARE\HWiNFO64\VSB` support (never hits HWiNFO Free's 12-hour Shared Memory timeout) plus a live diagnostic `TEMP ?` setup modal.
+
+### Changed
+- **Defender-Safe Built-In Sensor**: Upgraded `LibreHardwareMonitorLib` from `0.9.4` to **`0.9.6`** (Microsoft-signed **PawnIO**), completely removing the legacy `WinRing0x64.sys` driver flagged by Windows Defender (`0` `WinRing0` files in Release builds).
+
+### Fixed
+- **`AUTO` 16:9 Cover Art Detection**: Fixed synchronous `data:` URL `useEffect` race condition and added offscreen canvas symmetric top/bottom letterbox detection so `4:3` and `1:1`-padded YouTube thumbnails automatically expand to full-bleed `16:9`.
+- **12 Audited Stability & Accuracy Fixes** (`ecfe027`): Media timeline stutter & Base64 IPC flood, 4K 200% Restore Down DPI shrink, missing CPU thermal alert on Top Bezel, HWiNFO64 shared-memory struct offsets, `state:save` overwriting `DimMode`/`AutoStart`, `PingMonitorService` concurrent host-switch race, non-NVIDIA `nvidia-smi` fallback backoff, UAC cancel mutex reacquisition, per-app mixer slider debouncing, Pomodoro `AudioContext` leak + live collapsed countdown, virtual NIC double-counting, and tray icon handle disposal.
+
 ## [1.0.0] - 2026-12-26
 
 ### Added
